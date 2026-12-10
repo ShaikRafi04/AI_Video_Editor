@@ -1,0 +1,23 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+
+# Generated media, binaries, and project folders
+fixtures/generated/
+resources/bin/
+*.ave/
+*.tmp
+*.tmp.mp4
+
+# Test & IDE artifacts
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db
