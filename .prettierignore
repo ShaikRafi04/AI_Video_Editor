@@ -1,0 +1,10 @@
+node_modules/
+dist/
+out/
+coverage/
+pnpm-lock.yaml
+AGENTS.md
+docs/
+fixtures/
+resources/
+tools/boundary-fixtures/

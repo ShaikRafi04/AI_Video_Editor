@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": ["tools/boundary-check/**/*.ts"],
+  "exclude": ["tools/boundary-fixtures"]
+}
