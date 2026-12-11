@@ -1,2 +1,26 @@
 /AI_Video_Editor_PRD_Technical_Spec_v2_0.docx
 /MD.files
+# Development rules migrated from ave/.gitignore
+# Dependencies & build outputs
+node_modules/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+
+# Generated media, binaries, and project folders
+fixtures/generated/
+resources/bin/
+*.ave/
+*.tmp
+*.tmp.mp4
+
+# Test & IDE artifacts
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db
