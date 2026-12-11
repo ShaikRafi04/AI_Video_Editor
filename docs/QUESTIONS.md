@@ -33,3 +33,9 @@ Agents must STOP and record ambiguities or spec conflicts here before guessing o
 - **Question:** Confirm the complete ID prefix list, collision-free `Rational` re-export strategy, and allowed `T-003` file scope.
 - **Options:** Include `trn`, explicitly re-export `Rational` type vs value in `index.ts`, and expand `CHANGE ONLY` scope; or keep original `T-003` card wording.
 - **Status:** Resolved — Approved by human: (1) include all 12 prefixes (`prj`, `ast`, `seq`, `trk`, `clip`, `lnk`, `cap`, `sty`, `job`, `evt`, `patch`, `trn`); (2) explicitly export the `Rational` TypeScript type from `time.ts` and the `Rational` Zod schema value from `schema.ts` in `packages/schema/src/index.ts` without `TS2308` conflicts; (3) authorize `T-003` scope: `packages/schema/**`, `docs/appendix-a/**`, `docs/QUESTIONS.md`, `docs/PLAYBOOK.md`, `docs/PROGRESS.md`, `pnpm-lock.yaml` (`pnpm` only).
+
+## 2026-12-11 T-004 — `tsx` runner not authorized by the dependency allow-list
+- **Context:** `PLAYBOOK.md` `T-004` requires `pnpm tools:fetch` to run a TypeScript script with `tsx`. `tsx` is not installed, is absent from `PRD §17.6` and [ADR-0001](adr/0001-t001-dev-dependencies.md), and the `T-004` scope permits tool files, `.gitignore`, and root scripts only, not dependency changes.
+- **Question:** Should `T-004` add `tsx` and an ADR, or use an existing runner?
+- **Options:** Add `tsx` through a new ADR; or run the TypeScript entry point with Node 24 built-in type stripping.
+- **Status:** Resolved — Accepted deviation. `T-004` uses `node tools/fetch-binaries/src/fetch.ts` via Node 24 built-in type stripping. The source remains `tsx`-compatible; adding `tsx` still requires a separate ADR.

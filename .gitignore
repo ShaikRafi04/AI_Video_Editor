@@ -15,6 +15,7 @@ coverage/
 # Generated media, binaries, and project folders
 fixtures/generated/
 resources/bin/
+tools/fetch-binaries/.tmp/
 *.ave/
 *.tmp
 *.tmp.mp4

@@ -270,7 +270,8 @@ TASK: T-004 — fetch-binaries
 READ: PRD 7.7, 10.7, decision D-22
 CHANGE ONLY: tools/fetch-binaries/**, .gitignore, root package.json (scripts only)
 BUILD:
-- A TypeScript script run with tsx: `pnpm tools:fetch`. It reads tools/fetch-binaries/lock.json (validate with zod:
+- A TypeScript script run with Node 24 built-in type stripping (tsx is not authorized by PRD §17.6;
+  see docs/QUESTIONS.md): `pnpm tools:fetch`. It reads tools/fetch-binaries/lock.json (validate with zod:
   name, platform, url, sha256, archiveType, entries) and downloads each file to a temp folder,
   VERIFIES the sha256 BEFORE extracting anything, extracts into resources/bin/<platform>/,
   and writes resources/bin/VERSIONS.json with name, reported version and sha256.

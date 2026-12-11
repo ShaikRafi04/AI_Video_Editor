@@ -11,7 +11,8 @@ function depcruiseBin(): string {
   return path.resolve(path.dirname(entry), '../../bin/dependency-cruiser.mjs');
 }
 
-it('reports a schema file that imports core as a boundary violation', () => {
+// dependency-cruiser runs in a child process; allow for startup under a fully parallel suite.
+it('reports a schema file that imports core as a boundary violation', { timeout: 20_000 }, () => {
   const result = spawnSync(
     process.execPath,
     [
