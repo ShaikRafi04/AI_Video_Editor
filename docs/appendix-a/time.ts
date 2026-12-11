@@ -1,4 +1,7 @@
-export interface Rational { num: number; den: number }
+export interface Rational {
+  num: number;
+  den: number;
+}
 /** Integer sequence frame index (0-based). */
 export type Frame = number;
 /** Integer microseconds on a source media timeline. */
