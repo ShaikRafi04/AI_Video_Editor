@@ -234,31 +234,32 @@ DONE WHEN: pnpm verify passes; the boundary fixture makes the boundary check fai
 
 ### T-003: schema package \[OpenCode\]
 
-First copy Appendix A of the PRD (the two files `time.ts` and `schema.ts`) somewhere the agent can read, for example `docs/appendix-a/`.
+Appendix A (`time.ts` and `schema.ts`) lives in `docs/appendix-a/` (with the unused `const Int` declaration removed from `docs/appendix-a/schema.ts`, and both files formatted using the repository Prettier configuration as the canonical SHA-256 baselines; `docs/PRD.md` remains untouched).
 
 ```
 TASK: T-003 — Schema package
-READ: PRD 8.2, 8.3, Appendix A (time.ts and schema.ts)
-CHANGE ONLY: packages/schema/**
+READ: AGENTS.md, PRD 8.2, 8.3, 17.6, Appendix A, docs/QUESTIONS.md, docs/appendix-a/time.ts, docs/appendix-a/schema.ts
+CHANGE ONLY: packages/schema/**, docs/appendix-a/**, docs/QUESTIONS.md, docs/PLAYBOOK.md, docs/PROGRESS.md, pnpm-lock.yaml (pnpm only)
 BUILD:
-- Copy time.ts and schema.ts from Appendix A VERBATIM into packages/schema/src/. Do not improve or reformat their logic.
-  Install zod (pin the version with npm view).
-- Add src/ids.ts: newId(prefix) returns prefix + '_' + a ULID (use the ulid package); isId(prefix, value) checks both.
-  Prefixes in use: prj, ast, seq, trk, clip, lnk, cap, sty, job, evt, patch.
-- Export everything from src/index.ts.
+- Ensure docs/appendix-a/time.ts and docs/appendix-a/schema.ts (with unused `const Int` removed) are formatted using the repository Prettier configuration (`pnpm exec prettier --ignore-path .gitignore --write docs/appendix-a/time.ts docs/appendix-a/schema.ts`), and treat those formatted files as the canonical baselines without altering any schema logic or time calculations.
+- Copy the formatted docs/appendix-a/time.ts and docs/appendix-a/schema.ts VERBATIM into packages/schema/src/. Do not improve or reformat their logic.
+  Install zod and ulid in @ave/schema (pin exact versions with `npm view <pkg> version` via pnpm; both are in PRD 17.6).
+- Add src/ids.ts: newId(prefix) returns prefix + '_' + a ULID (use the ulid package); isId(prefix, value) checks both prefix match and valid Id format.
+  Include all 12 prefixes: prj, ast, seq, trk, clip, lnk, cap, sty, job, evt, patch, trn.
+- Export everything from src/index.ts without TS2308 collisions: explicitly export `type { Rational, Frame, Micros }` and `{ framesToUs, usToFrames, snapUs, framesToSamples, sourceOutUs }` from `./time.js`, alongside `export * from './schema.js'` (preserving the `Rational` Zod schema value) and `export * from './ids.js'`.
+- Update docs/PROGRESS.md after T-003 completion.
 TESTS FIRST (packages/schema/test):
 - framesToSamples(29, {num:30000,den:1001}, 48000) === 46446; (23, same fps) === 36837; (1, {num:25,den:1}, 48000) === 1920.
 - usToFrames(framesToUs(1000, f), f) === 1000 for f in 24/1, 25/1, 30/1, 24000/1001, 30000/1001, 60000/1001.
 - snapUs(1000000, {num:30000,den:1001}) === framesToUs(30, {num:30000,den:1001}).
-- Id accepts newId('clip'); rejects a value containing the letter U in the ULID part, a wrong length, and an uppercase prefix.
+- Id accepts newId('clip') and newId('trn'); isId verifies prefix + ULID; rejects a value containing the letter U in the ULID part, a wrong length, and an uppercase prefix.
 - EditIntent: the op remove_silences with no other fields parses and gets thresholdDb -35, minMs 500, keepMs 250;
   an op named run_shell is rejected; remove_segments with an empty ranges array is rejected.
 - A minimal valid Project object parses, survives JSON.stringify then JSON.parse, and parses again.
-DONE WHEN: pnpm -F @ave/schema test and pnpm verify pass. In your report give the sha256 of time.ts and schema.ts
-so I can compare them with the appendix.
+DONE WHEN: pnpm -F @ave/schema test and pnpm verify pass; docs/PROGRESS.md is updated; in your report give the SHA256 hashes of both docs/appendix-a/{time.ts,schema.ts} and packages/schema/src/{time.ts,schema.ts} so I can confirm an exact byte-for-byte match.
 ```
 
-**Check:** compare the two file hashes with the originals. If they differ, the agent changed code it was told not to touch.
+**Check:** compare the two `packages/schema/src/` file hashes with the formatted `docs/appendix-a/` originals. If they differ, the agent changed code it was told not to touch.
 
 ### T-004: fetch binaries \[You\] then \[OpenCode\]
 

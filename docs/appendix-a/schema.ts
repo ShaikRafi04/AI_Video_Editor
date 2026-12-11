@@ -3,7 +3,6 @@ import { z } from "zod";
 /** Prefixed ULID, e.g. clip_01JH8Z3V6K9Q2M4N5P7R8S0T1W */
 export const Id = z.string().regex(/^[a-z]{2,8}_[0-9A-HJKMNP-TV-Z]{26}$/);
 export const Rational = z.object({ num: z.number().int().positive(), den: z.number().int().positive() });
-const Int = z.number().int();
 const NonNegInt = z.number().int().nonnegative();
 
 /* ---------- Media ---------- */
