@@ -203,25 +203,31 @@ Run the kickoff prompt with SECTIONS = `7.4, 7.5, 7.6, 16.1, 17`.
 
 ```
 TASK: T-001 — Repo scaffold
-READ: PRD 7.4, 7.5, 17.6; AGENTS.md
-CHANGE ONLY: repo root, packages/*, apps/*, tools/*, .github/workflows
+READ: PRD 7.4, 7.5, 17.6; AGENTS.md; docs/adr/0001-t001-dev-dependencies.md; docs/adr/0002-package-dependency-boundaries.md; docs/QUESTIONS.md
+CHANGE ONLY: repo root, packages/*, apps/*, tools/*, .github/workflows, docs/PROGRESS.md, docs/adr/*, docs/QUESTIONS.md
 BUILD:
 - pnpm workspace with packages schema, media, asr, ai, interchange, core (npm scope @ave) and apps desktop, cli.
   Each has package.json, a tsconfig extending a root tsconfig.base.json (strict true), src/index.ts, and one placeholder Vitest test.
 - ESLint flat config with typescript-eslint, plus Prettier. Rules: no-explicit-any, ban-ts-comment.
-- Dependency boundaries with dependency-cruiser implementing the table in PRD 7.5:
-  schema imports no internal package; media, asr, ai, interchange import only schema;
-  core imports schema, media, asr, ai, interchange; apps import core and schema; no package imports electron
-  except apps/desktop main and preload.
+- Required dev dependencies authorized by ADR-0001 (typescript, eslint, typescript-eslint, prettier, dependency-cruiser, @types/node) plus vitest from PRD 17.6.
+- Dependency boundaries with dependency-cruiser implementing the table in PRD 7.5 (see ADR-0002) exactly:
+  schema imports nothing internal; media, asr, interchange import only schema;
+  ai imports schema and may use asr types (type-only);
+  core imports schema, media, asr, ai, interchange and must not import electron or apps;
+  apps/desktop main (and preload) imports core and schema and must not import renderer code;
+  apps/desktop renderer imports schema (types only) and its own IPC client and must not import core or Node/Electron APIs;
+  apps/cli imports core and schema and must not import electron;
+  no package in packages/* imports electron.
 - Root scripts: typecheck, lint, boundaries, test, verify (all four in order), and `pnpm cli` as a placeholder.
 - .github/workflows/verify.yml: install with --frozen-lockfile and run pnpm verify on windows-latest and ubuntu-latest, Node 24.
-- .gitignore as listed in docs/PLAYBOOK.md section 2.3.
+- .gitignore as listed in docs/PLAYBOOK.md section 2.3 (preserving existing root exclusions).
 - Pin every version using `npm view <pkg> version` and list them in your report.
+- Update docs/PROGRESS.md after T-001 completion.
 TESTS FIRST:
 - One test per package importing its index.
 - A boundary test: a fixture folder containing a file in packages/schema that imports from packages/core;
   running the boundary check on it must fail.
-DONE WHEN: pnpm verify passes; the boundary fixture makes the boundary check fail; the CI file exists.
+DONE WHEN: pnpm verify passes; the boundary fixture makes the boundary check fail; the CI file exists; docs/PROGRESS.md is updated.
 ```
 
 **Check:** run `pnpm verify` yourself. Open `.github/workflows/verify.yml` and confirm Node 24.
