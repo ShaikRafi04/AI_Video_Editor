@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "zod": ["../../packages/schema/node_modules/zod"]
+    }
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}

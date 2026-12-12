@@ -14,9 +14,10 @@
     "test": "vitest run",
     "verify": "pnpm run typecheck && pnpm run lint && pnpm run boundaries && pnpm run test",
     "cli": "pnpm -F @ave/cli start",
+    "fixtures": "node tools/gen-fixtures/src/main.ts",
     "tools:fetch": "node tools/fetch-binaries/src/fetch.ts",
     "tools:check": "node tools/fetch-binaries/src/check.ts",
-    "tools:typecheck": "tsc --noEmit -p tools/fetch-binaries/tsconfig.json"
+    "tools:typecheck": "tsc --noEmit -p tools/fetch-binaries/tsconfig.json && tsc --noEmit -p tools/gen-fixtures/tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
