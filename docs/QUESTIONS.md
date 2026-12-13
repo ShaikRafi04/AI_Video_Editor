@@ -58,3 +58,15 @@ Agents must STOP and record ambiguities or spec conflicts here before guessing o
 - **Question:** May the S2/S5 spike harnesses spawn FFmpeg/FFprobe directly from `tools/spikes`?
 - **Options:** Use a development-tool exemption matching `T-004`/`T-005`; or move spike execution into `packages/media` (out of the card's `CHANGE ONLY` scope).
 - **Status:** Resolved — Approved by human (`T-007a` decision #6). `tools/spikes` may spawn the pinned FFmpeg/FFprobe with argument arrays and `shell: false` for spike evidence only, matching `T-004`/`T-005`. Production child processes remain confined to `packages/media` and `packages/asr`; `AGENTS.md` and `docs/PRD.md` are unchanged.
+
+## 2026-12-14 M1 / T-101–T-106b — Pre-M1 specification, boundary, and scope resolutions
+- **Context:** The M1 kickoff audit (`docs/notes/M1-kickoff.md`) identified six specification and scope alignment gaps across `docs/PLAYBOOK.md` (`T-101`, `T-103`, `T-105`, `T-106a`, `T-106b`, `Spike S1`), `packages/schema`, `ADR-0002`, and CI (`verify.yml`).
+- **Question:** How should M1 resolve ADR numbering, `T-101` export/dependency scope, nullable stream probing and conditional proxy audio mapping with CI skip guards, `T-105` thumbnail interval defaults, `T-106a` `killTree` boundary isolation, and `T-106b` HTTP multipart transport?
+- **Options:** Resolve and align `docs/PLAYBOOK.md` M1 cards upfront before `T-101`; or leave ambiguities for coding agents to hit mid-milestone.
+- **Status:** Resolved — Approved by human:
+  - **(a)** `Spike S1` ADR path is `docs/adr/0005-asr-default.md` (`0001`–`0004` already exist).
+  - **(b)** `T-101` scope includes `packages/schema/src/errors.ts`, `packages/schema/src/index.ts`, `packages/schema/test/**`, `packages/media/**`, `pnpm-lock.yaml` (`pnpm` only), and `docs/PROGRESS.md`; `@ave/schema` (`workspace:*`) and `zod@4.6.7` are authorized for `packages/media`.
+  - **(c)** `ProbeResult.video` and `ProbeResult.audio` are nullable (matching `MediaAsset` in `packages/schema/src/schema.ts`), and `T-103` audio mapping (`-map 0:a:0`) is conditional on audio presence; live FFmpeg/FFprobe fixture tests must guard with `skipIf` when Git-ignored `resources/bin/` or `fixtures/generated/` are absent on CI.
+  - **(d)** `T-105` `makeThumbnails` accepts an optional `intervalSec` parameter (default `10`).
+  - **(e)** `T-106a` `packages/asr` implements its own minimal process/`killTree` helper rather than importing from `packages/media` (preserving `ADR-0002` `asr-schema-only`).
+  - **(f)** `T-106b` `OpenAiCompatibleTranscriber` uses Node 24 built-in `fetch`/`FormData`/`Blob` with zero new HTTP dependencies.

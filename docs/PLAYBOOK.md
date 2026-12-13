@@ -395,16 +395,16 @@ DONE WHEN: both scripts run via pnpm; their results are written to docs/spikes.m
 ```
 TASK: T-101 — media.probe
 READ: PRD 10.1 (Probe row), 12.4 (error codes), 8.3 (MediaAsset), Appendix A (schema.ts)
-CHANGE ONLY: packages/media/**; packages/schema/src/errors.ts (add only: AveError class and the E_ codes from PRD 12.4)
+CHANGE ONLY: packages/media/**, packages/schema/src/errors.ts (add only: AveError class and the E_ codes from PRD 12.4), packages/schema/src/index.ts (export errors), packages/schema/test/**, pnpm-lock.yaml (pnpm only), docs/PROGRESS.md. Authorized @ave/media deps: @ave/schema (workspace:*), zod@4.6.7.
 BUILD: probe(path, {signal}) runs ffprobe with -v error -show_streams -show_format -of json (spawn, argument array, absolute binary path from a resolver module)
-and returns a ProbeResult validated with zod: container, durationUs (integer), video {width, height, fps as Rational, rotationDeg, isVfr, codec, pixFmt},
-audio {sampleRate, channels, codec} for the first audio stream, and warnings[].
+and returns a ProbeResult validated with zod: container, durationUs (integer), video {width, height, fps as Rational, rotationDeg, isVfr, codec, pixFmt} | null,
+audio {sampleRate, channels, codec} | null for the first audio stream, and warnings[].
 - fps comes from r_frame_rate parsed as a fraction, never as a float.
 - rotationDeg comes from the display-matrix side data and is one of 0, 90, 180, 270.
 - isVfr is true when r_frame_rate and avg_frame_rate differ by more than 0.5 percent, OR when packet durations of the first 500 video packets
   (ffprobe -show_packets with -read_intervals %+#500) vary by more than 1 percent.
-- A file that is not media, or has no usable streams, throws AveError E_MEDIA_UNSUPPORTED with a short reason.
-TESTS FIRST (use fixtures/generated): fps_25, fps_2997, fps_60 return exact Rationals (25/1, 30000/1001, 60/1);
+- A file that is not media, or has neither usable video nor usable audio streams, throws AveError E_MEDIA_UNSUPPORTED with a short reason.
+TESTS FIRST (use fixtures/generated; guard live FFprobe/fixture tests with skipIf when Git-ignored resources/bin/ or fixtures/generated/ are absent on CI): fps_25, fps_2997, fps_60 return exact Rationals (25/1, 30000/1001, 60/1);
 vfr_30s has isVfr true; rotated_10s has rotationDeg 90; speech_like_60s has audio 48000 Hz 2 channels; a text file renamed to .mp4 throws E_MEDIA_UNSUPPORTED.
 DONE WHEN: pnpm -F @ave/media test and pnpm verify pass.
 ```
@@ -431,13 +431,13 @@ TASK: T-103 — media.makeProxy
 READ: PRD 10.1 (Proxy row), 10.3 (cancellation), Appendix B.4, decision D-11
 CHANGE ONLY: packages/media/**
 BUILD:
-- A typed argument builder buildProxyArgs(probe, paths) producing exactly the Appendix B.4 proxy command: scale to at most 720 high, fps equal to the source rate,
-  yuv420p, libx264 veryfast crf 24, keyframe every half second of frames, sc_threshold 0, AAC 128k 48 kHz stereo, +faststart, -progress pipe:1 -nostats.
+- A typed argument builder buildProxyArgs(probe, paths) producing the Appendix B.4 proxy command: scale to at most 720 high, fps equal to the source rate,
+  yuv420p, libx264 veryfast crf 24, keyframe every half second of frames, sc_threshold 0, AAC 128k 48 kHz stereo (mapping audio `-map 0:a:0` conditionally only when audio is present), +faststart, -progress pipe:1 -nostats.
 - makeProxy(asset, outPath, {signal, onProgress}): spawn with the builder, parse out_time_us lines from stdout into progress 0..1,
   write to a .tmp file and rename atomically on success.
 - killTree(pid) in src/process.ts: on Windows run taskkill with /T /F, elsewhere kill the process group. Cancel via AbortSignal must stop the process tree and delete the temp file.
 - After encoding, validate with probe: height <= 720, fps equals the source fps, and duration within one frame of the source.
-TESTS FIRST: builder snapshot test; proxy of fps_2997 has 30000/1001 fps and height 720; cancelling at 20 percent leaves no output and no temp file;
+TESTS FIRST (guard live FFmpeg/fixture tests with skipIf when Git-ignored resources/bin/ or fixtures/generated/ are absent on CI): builder snapshot test; proxy of fps_2997 has 30000/1001 fps and height 720; cancelling at 20 percent leaves no output and no temp file;
 the keyframe interval measured from packet flags is at most 0.5 seconds plus one frame.
 DONE WHEN: tests and pnpm verify pass.
 ```
@@ -462,7 +462,7 @@ TASK: T-105 — thumbnails and waveform peaks
 READ: PRD 10.1 (Thumbnails, Waveform peaks, Silence map rows), Appendix B.4
 CHANGE ONLY: packages/media/**
 BUILD:
-- makeThumbnails(asset, outDir, intervalSec): the Appendix B.4 thumbnail command, 90 px high, JPEG; returns file list with times.
+- makeThumbnails(asset, outDir, intervalSec = 10): the Appendix B.4 thumbnail command, 90 px high, JPEG; returns file list with times.
 - makeWaveform(asset, {signal}): run the Appendix B.4 waveform command, read s16le from stdout as a stream, and compute min and max per 10 ms and per 100 ms windows,
   normalized to -1..1 and rounded to 3 decimals. Return { sampleRate: 8000, levels: [{ windowMs, min: number[], max: number[] }] }.
 - computeEnergyMap(asset): from the same 8 kHz PCM, RMS in dB per 10 ms window as an Int16 array (value = dB times 10, floor at -1200). This is also used for silence detection and cut refinement.
@@ -485,7 +485,7 @@ BUILD:
 - asr: WhisperCppTranscriber(binaryPath, modelPath). DO NOT GUESS FLAGS. Base the argument list on docs/notes/whisper-help.txt and record the exact flags in docs/spikes.md.
   Request JSON output with word-level timestamps. Parse it into a Transcript: ids w000001.., startUs and endUs as integers, confidence from token probability when present else null,
   special tokens removed, sub-word pieces merged into words, times non-decreasing, end > start. Leave sentences empty (T-107 fills them).
-  Support language auto or a fixed code, progress if the binary reports it, and cancellation through AbortSignal with killTree.
+  Support language auto or a fixed code, progress if the binary reports it, and cancellation through AbortSignal with a minimal process/killTree helper inside packages/asr (never importing packages/media; preserves ADR-0002 asr-schema-only).
 TESTS FIRST: parser tests from a saved real JSON sample in packages/asr/test/data (I will provide one; until then use a hand-made sample in the same shape);
 mock transcriber determinism; times strictly valid; cancellation kills the process.
 DONE WHEN: tests and pnpm verify pass; a manual run on a 30 second corpus clip produces a Transcript JSON (show the first 10 words in your report).
@@ -498,7 +498,7 @@ TASK: T-106b — asr: OpenAI-compatible provider
 READ: PRD 9.10, 14.2, 12.4 (E_PROVIDER_*), decision D-15
 CHANGE ONLY: packages/asr/**; packages/media/src/audio.ts (splitAudio only)
 BUILD:
-- OpenAiCompatibleTranscriber({baseUrl, apiKey, model}): POST multipart to baseUrl + /audio/transcriptions with response_format verbose_json and word-level timestamp granularity, language when not auto.
+- OpenAiCompatibleTranscriber({baseUrl, apiKey, model}): POST multipart to baseUrl + /audio/transcriptions using Node 24 built-in fetch, FormData, and Blob (zero new HTTP dependencies) with response_format verbose_json and word-level timestamp granularity, language when not auto.
   Map the response to the same Transcript type. Timeouts, AbortSignal, exponential backoff on 429 and 5xx (max 3 tries), error mapping to E_PROVIDER_AUTH, E_PROVIDER_RATE, E_ASR_FAILED.
   Return usage: audio seconds sent. NEVER log the API key or the request body.
 - media: splitAudio(wavPath, maxBytes) splits long audio into chunks with known offsets (cut at the lowest-energy point near the limit).
@@ -526,7 +526,7 @@ DONE WHEN: the script runs end to end on a 2-minute clip with the mock transcrib
 ```
 Here are the S1 results: {PASTE TABLE AND YOUR NOTES}. Using PRD 3.4 and 16.1, recommend the default ASR for the MVP
 (local model, cloud provider, or local with cloud as an option), the caption language scope, and any change to the targets in PRD 3.4.
-Write it as docs/adr/0001-asr-default.md in ADR format (context, decision, consequences).
+Write it as docs/adr/0005-asr-default.md in ADR format (context, decision, consequences).
 ```
 
 ### T-107: deterministic analysis \[OpenCode\]
