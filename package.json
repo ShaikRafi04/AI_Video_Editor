@@ -19,7 +19,9 @@
     "tools:fetch": "node tools/fetch-binaries/src/fetch.ts",
     "tools:check": "node tools/fetch-binaries/src/check.ts",
     "tools:typecheck": "tsc --noEmit -p tools/fetch-binaries/tsconfig.json && tsc --noEmit -p tools/gen-fixtures/tsconfig.json && tsc --noEmit -p tools/spikes/tsconfig.json",
-    "spike:s2": "node tools/spikes/s2-render.ts"
+    "spike:s2": "node tools/spikes/s2-render.ts",
+    "spike:s5": "node tools/spikes/s5-captions.ts",
+    "spikes": "pnpm run spike:s2 && pnpm run spike:s5"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

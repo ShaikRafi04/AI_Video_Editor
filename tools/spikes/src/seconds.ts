@@ -41,3 +41,22 @@ export function secondsFromSamples(samples: number, sampleRate: number, decimals
   assertDecimals(decimals);
   return formatRatio(BigInt(samples), BigInt(sampleRate), decimals);
 }
+
+const CENTISECONDS_PER_SECOND = 100;
+const CENTISECONDS_PER_MINUTE = 60 * CENTISECONDS_PER_SECOND;
+const CENTISECONDS_PER_HOUR = 60 * CENTISECONDS_PER_MINUTE;
+
+/** Format integer centiseconds as an ASS timestamp (`H:MM:SS.cc`). */
+export function formatAssTime(centiseconds: number): string {
+  assertNonNegativeInteger(centiseconds, 'centiseconds');
+  const hours = Math.floor(centiseconds / CENTISECONDS_PER_HOUR);
+  const afterHours = centiseconds % CENTISECONDS_PER_HOUR;
+  const minutes = Math.floor(afterHours / CENTISECONDS_PER_MINUTE);
+  const afterMinutes = afterHours % CENTISECONDS_PER_MINUTE;
+  const seconds = Math.floor(afterMinutes / CENTISECONDS_PER_SECOND);
+  const fraction = afterMinutes % CENTISECONDS_PER_SECOND;
+  return (
+    [`${hours}`, `${minutes}`.padStart(2, '0'), `${seconds}`.padStart(2, '0')].join(':') +
+    `.${`${fraction}`.padStart(2, '0')}`
+  );
+}
