@@ -325,13 +325,17 @@ BUILD:
 - Preload exposes only window.api.ping() through contextBridge, backed by ipcRenderer.invoke('ping') which returns pong.
   The main-side handler checks that the sender is the app window.
 - better-sqlite3 opened in the main process at the user data folder, with PRAGMA journal_mode=WAL; a trivial table
-  created and read. Use @electron/rebuild so the native module matches Electron.
-- electron-builder configured with asarUnpack for better-sqlite3 and resources/bin.
-- Scripts: pnpm dev, pnpm -F @ave/desktop build, pnpm -F @ave/desktop pack (electron-builder --dir).
+  created and read. Keep @electron/rebuild as the fallback; better-sqlite3 13.2.0 is N-API and ships a win32-x64
+  prebuild (see ADR-0004).
+- electron-builder configured with asarUnpack for better-sqlite3 and extraResources for resources/bin (the tree is
+  outside apps/desktop, so asarUnpack cannot reach it).
+- Scripts: pnpm dev, pnpm -F @ave/desktop build, pnpm -F @ave/desktop run pack (electron-builder --dir).
 TESTS FIRST (Playwright for Electron): the window opens; window.api.ping() returns pong; typeof require and typeof process
 in the renderer are both undefined; navigating to an external URL is blocked; the DB file exists after launch.
 DONE WHEN: pnpm dev opens the window; the packaged app from `pack` launches, ping works and the DB is created; pnpm verify passes.
 ```
+
+**Implementation notes (approved, [ADR-0004](adr/0004-t006-desktop-implementation.md)):** T-006 is delivered in two phases so the security review is tractable. T-006a covers the Electron shell, the exact PRD 14.1 CSP, navigation/permission hardening, the zod-validated `ping` IPC, and the minimal React/Tailwind renderer; T-006b covers SQLite, packaging, and the packaged-app test. Main and preload are CommonJS (`electron.vite.config.mts`, no `"type": "module"`) because a sandboxed preload cannot be ESM; `zod` is bundled into the preload. `@vitejs/plugin-react` is omitted to keep `script-src 'self'` exact (full reload in development). Playwright lives at `apps/desktop/tests/security.spec.ts`; desktop Vitest runs `test/**`, and the root Vitest script excludes `tests/**`. Package with `pnpm -F @ave/desktop run pack`, not bare `pack`. `npmRebuild: false` is allowed only after the packaged Electron 45 app proves the better-sqlite3 N-API prebuild loads; otherwise use the opt-in `rebuild:native` script.
 
 Then **\[Antigravity\]**, review prompt (1.5) with SECTIONS = `14.1, 7.2` and this extra line: “Confirm every item in the PRD 14.1 table that applies to a skeleton is implemented and tested.”
 
