@@ -12,17 +12,24 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/renderer/tsconfig.json",
     "test": "vitest run --dir test",
     "test:e2e": "pnpm run build && playwright test",
-    "test:e2e:only": "playwright test"
+    "test:e2e:packaged": "playwright test --config playwright.packaged.config.ts",
+    "test:e2e:only": "playwright test",
+    "pack": "electron-builder --dir",
+    "rebuild:native": "electron-rebuild -f -w better-sqlite3 --module-dir ."
   },
   "dependencies": {
+    "better-sqlite3": "13.2.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electron/rebuild": "4.2.1",
     "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "4.3.5",
+    "@types/better-sqlite3": "9.6.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "electron": "45.7.0",
+    "electron-builder": "26.18.1",
     "electron-vite": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

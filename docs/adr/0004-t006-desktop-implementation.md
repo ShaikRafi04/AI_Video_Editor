@@ -43,3 +43,6 @@ The `T-006` card describes a single-phase Electron scaffold with module output, 
 - Omitting the React plugin costs Fast Refresh in development but keeps the production CSP exact.
 - The N-API prebuild avoids a local Python dependency while leaving an explicit, tested fallback path.
 - Playwright and Vitest remain separate runners; `pnpm verify` stays fast and does not require a display or Electron launch.
+
+## Addendum (2026-12-13)
+- **Workspace build-script allow-list:** `pnpm-workspace.yaml` sets `allowBuilds: { electron-winstaller: true }` because `electron-builder@26.18.1` pulls `electron-winstaller@5.4.0` as a transitive dependency whose build step pnpm 12 otherwise blocks by default. No other package (including `better-sqlite3`, which uses N-API prebuilds) is enabled in `allowBuilds`.

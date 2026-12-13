@@ -5,7 +5,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -21,7 +21,7 @@ let appDataDir: string;
 test.beforeAll(async () => {
   appDataDir = mkdtempSync(path.join(tmpdir(), 'ave t006a 测试-'));
   electronApp = await electron.launch({
-    args: [path.join(__dirname, '..')],
+    args: [path.join(__dirname, '..'), `--user-data-dir=${appDataDir}`],
     env: { ...process.env, APPDATA: appDataDir },
   });
   page = await electronApp.firstWindow();
@@ -102,4 +102,14 @@ test('denies permission requests', async () => {
   );
 
   expect(state).toBe('denied');
+});
+
+test('creates the SQLite database in userData on launch', async () => {
+  const userDataPath = await electronApp?.evaluate(({ app }) => app.getPath('userData'));
+
+  if (!userDataPath) {
+    throw new Error('Electron application is not running');
+  }
+
+  expect(existsSync(path.join(userDataPath, 'ave.db'))).toBe(true);
 });

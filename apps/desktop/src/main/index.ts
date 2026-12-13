@@ -1,11 +1,15 @@
 import { app, BrowserWindow, dialog, session } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { openAppDatabase, type AppDatabase } from './database';
 import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
+import { resolveBinDirectory } from './resource-paths';
 import { configureSessionSecurity, installNavigationGuards } from './security';
 import { createWindowOptions } from './window-options';
 
 let mainWindow: BrowserWindow | null = null;
+let appDatabase: AppDatabase | null = null;
 
 const rendererUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
 const rendererFile = path.join(__dirname, '../renderer/index.html');
@@ -16,6 +20,20 @@ app.enableSandbox();
 app.on('web-contents-created', (_event, contents) => {
   installNavigationGuards(contents, appUrl);
 });
+
+function initializeDatabase(): void {
+  const binDirectory = resolveBinDirectory({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+  });
+
+  if (app.isPackaged && !existsSync(binDirectory)) {
+    console.warn('[ave] bundled binaries are missing from this build (E_BINARY_MISSING).');
+  }
+
+  appDatabase = openAppDatabase(path.join(app.getPath('userData'), 'ave.db'));
+}
 
 function createWindow(): void {
   const window = new BrowserWindow(
@@ -43,6 +61,7 @@ app
   .whenReady()
   .then(() => {
     configureSessionSecurity(session.defaultSession);
+    initializeDatabase();
     registerIpcHandlers(() => mainWindow);
     createWindow();
 
@@ -65,4 +84,12 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   disposeIpcHandlers();
+
+  try {
+    appDatabase?.close();
+  } catch {
+    console.warn('[ave] database close failed (E_INTERNAL).');
+  }
+
+  appDatabase = null;
 });

@@ -1,5 +1,7 @@
 packages:
   - packages/*
   - apps/*
+allowBuilds:
+  electron-winstaller: true
 minimumReleaseAgeExclude:
   - '@types/node@24.19.5'
