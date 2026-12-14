@@ -9,3 +9,4 @@ export const Rational = RationalSchema;
 export { framesToUs, usToFrames, snapUs, framesToSamples, sourceOutUs } from './time.js';
 export * from './schema.js';
 export * from './ids.js';
+export * from './errors.js';
