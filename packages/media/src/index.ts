@@ -24,3 +24,10 @@ export {
   selectTargetFps,
 } from './normalize.js';
 export type { NormalizeCfrOptions, NormalizeCfrPaths, NormalizeCfrResult } from './normalize.js';
+export { buildThumbnailArgs, makeThumbnails, planThumbnails } from './thumbnails.js';
+export type {
+  MakeThumbnailsOptions,
+  Thumbnail,
+  ThumbnailPaths,
+  ThumbnailPlan,
+} from './thumbnails.js';
