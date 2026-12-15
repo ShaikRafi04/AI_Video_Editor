@@ -14,3 +14,5 @@ export type {
 } from './probe.js';
 export { buildKillCommand, createProgressParser, killTree, runProcess } from './process.js';
 export type { KillCommand, KillTreeOptions, ProcessOptions, ProcessResult } from './process.js';
+export { assertProxyMatches, buildProxyArgs, makeProxy } from './proxy.js';
+export type { MakeProxyOptions, ProxyPaths } from './proxy.js';
