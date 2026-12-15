@@ -16,3 +16,11 @@ export { buildKillCommand, createProgressParser, killTree, runProcess } from './
 export type { KillCommand, KillTreeOptions, ProcessOptions, ProcessResult } from './process.js';
 export { assertProxyMatches, buildProxyArgs, makeProxy } from './proxy.js';
 export type { MakeProxyOptions, ProxyPaths } from './proxy.js';
+export {
+  assertNormalizedCfr,
+  buildNormalizeCfrArgs,
+  mapNormalizeCfrFailure,
+  normalizeCfr,
+  selectTargetFps,
+} from './normalize.js';
+export type { NormalizeCfrOptions, NormalizeCfrPaths, NormalizeCfrResult } from './normalize.js';

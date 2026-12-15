@@ -85,3 +85,11 @@ Agents must STOP and record ambiguities or spec conflicts here before guessing o
   6. An existing proxy is replaced by the atomic rename (derived artifact, idempotent regeneration); user exports keep PRD §10.3 confirmation rules.
   7. If the live test shows FFmpeg 9.1 keeps the display matrix after autorotate, `-display_rotation:v:0 0` may be added.
   8. `killTree(pid, { platform?, taskkillPath? })` builds the Windows `taskkill.exe` path with `path.win32.join` (identical on Ubuntu CI), signals the POSIX process group with a single-pid fallback on `ESRCH`/`EPERM`, and never rejects.
+
+## 2026-12-15 T-104 — `normalizeCfr` target rate source & parallel suite timeouts
+
+- **Context:** `PLAYBOOK.md` `T-104` specifies selecting the nearest standard frame rate to the average frame rate, whereas `ProbeResult.video` (`T-101`) exposes only `fps` (`r_frame_rate ?? avg_frame_rate`) and not a separate `avgFps` field. Separately, running `normalize.test.ts` in parallel alongside `proxy-live.test.ts` saturates local CPU during `pnpm verify`.
+- **Question:** Keep `ProbeResult.video.fps` as the default input to `selectTargetFps`, and how should the parallel test timeouts be handled?
+- **Status:** Resolved — Approved by human (2026-12-15, `T-104` review):
+  - **(a)** `normalizeCfr` defaults target frame rate from `ProbeResult.video.fps` (`r_frame_rate ?? avg_frame_rate`) because `probe.ts` does not expose a separate `avgFps` field, with `options.targetFps` available as an explicit override (`vfr_30s.mp4` reports `r_frame_rate: 30/1` vs `avg_frame_rate: 811/30`, so `video.fps` preserves its `30/1` cadence cleanly). Known mobile-VFR risk: if a real phone VFR clip reports a high timebase-like `r_frame_rate` such as `600/1` or `1000/1`, `selectTargetFps` caps at `60/1`; revisit when a real phone VFR clip is added to `C:\ave-corpus\`.
+  - **(b)** Parallel local `pnpm verify` CPU contention across multiple live FFmpeg suites pushed pre-existing `packages/media/test/proxy-live.test.ts` (`60_000 ms`) and `tools/boundary-check/forbidden-import.test.ts` (`20_000 ms`) over their timeout caps in sandbox verification; tracked for a small `chore(test)` timeout-headroom bump before `T-105`.
