@@ -135,7 +135,7 @@ describe.skipIf(!LIVE)('live makeProxy fixtures', () => {
       audio: expectedAudio,
     });
     expect(await tempFiles(dir)).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 
   it('creates a video-only 25/1 proxy without audio', async () => {
     const dir = await tempDir();

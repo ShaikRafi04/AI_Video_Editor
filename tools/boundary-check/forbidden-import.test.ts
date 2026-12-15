@@ -12,7 +12,7 @@ function depcruiseBin(): string {
 }
 
 // dependency-cruiser runs in a child process; allow for startup under a fully parallel suite.
-it('reports a schema file that imports core as a boundary violation', { timeout: 20_000 }, () => {
+it('reports a schema file that imports core as a boundary violation', { timeout: 45_000 }, () => {
   const result = spawnSync(
     process.execPath,
     [
