@@ -64,7 +64,7 @@ export function buildProxyArgs(source: ProbeResult, paths: ProxyPaths): string[]
     '0:v:0',
     ...audioMap,
     '-vf',
-    `scale=-2:${heightExpression},fps=${video.fps.num}/${video.fps.den},format=yuv420p`,
+    `scale=-2:'${heightExpression}',fps=${video.fps.num}/${video.fps.den},format=yuv420p`,
     '-c:v',
     'libx264',
     '-preset',

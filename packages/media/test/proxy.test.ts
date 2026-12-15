@@ -59,7 +59,7 @@ describe('buildProxyArgs', () => {
       '-map',
       '0:a:0',
       '-vf',
-      'scale=-2:min(720,ih),fps=30000/1001,format=yuv420p',
+      "scale=-2:'min(720,ih)',fps=30000/1001,format=yuv420p",
       '-c:v',
       'libx264',
       '-preset',
@@ -106,7 +106,7 @@ describe('buildProxyArgs', () => {
       '-map',
       '0:v:0',
       '-vf',
-      'scale=-2:min(720,ih),fps=25/1,format=yuv420p',
+      "scale=-2:'min(720,ih)',fps=25/1,format=yuv420p",
       '-c:v',
       'libx264',
       '-preset',
@@ -135,17 +135,17 @@ describe('buildProxyArgs', () => {
       sourcePath: SRC,
       outPath: OUT,
     });
-    expect(vfOf(oddCoded)).toContain('scale=-2:min(720,ih-1)');
+    expect(vfOf(oddCoded)).toContain("scale=-2:'min(720,ih-1)'");
     const oddDisplayed = buildProxyArgs(
       probeWith({ video: videoWith({ width: 1081, height: 1920, rotationDeg: 90 }) }),
       { sourcePath: SRC, outPath: OUT },
     );
-    expect(vfOf(oddDisplayed)).toContain('scale=-2:min(720,ih-1)');
+    expect(vfOf(oddDisplayed)).toContain("scale=-2:'min(720,ih-1)'");
     const evenDisplayed = buildProxyArgs(
       probeWith({ video: videoWith({ width: 1080, height: 1920, rotationDeg: 270 }) }),
       { sourcePath: SRC, outPath: OUT },
     );
-    expect(vfOf(evenDisplayed)).toContain('scale=-2:min(720,ih)');
+    expect(vfOf(evenDisplayed)).toContain("scale=-2:'min(720,ih)'");
     expect(vfOf(evenDisplayed)).not.toContain('ih-1');
   });
 
