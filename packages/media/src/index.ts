@@ -1,7 +1,7 @@
 export const PACKAGE_NAME = '@ave/media';
 
-export { resolveFfprobePath } from './binaries.js';
-export type { FfprobePathOptions } from './binaries.js';
+export { resolveFfmpegPath, resolveFfprobePath } from './binaries.js';
+export type { BinaryPathOptions, FfmpegPathOptions, FfprobePathOptions } from './binaries.js';
 export { fingerprint, fullHash } from './fingerprint.js';
 export type { FullHashOptions } from './fingerprint.js';
 export { probe, ProbeResultSchema } from './probe.js';
@@ -12,3 +12,5 @@ export type {
   ProbeVideoStream,
   RotationDeg,
 } from './probe.js';
+export { buildKillCommand, createProgressParser, killTree, runProcess } from './process.js';
+export type { KillCommand, KillTreeOptions, ProcessOptions, ProcessResult } from './process.js';

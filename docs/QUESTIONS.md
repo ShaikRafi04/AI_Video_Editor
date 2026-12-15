@@ -70,3 +70,18 @@ Agents must STOP and record ambiguities or spec conflicts here before guessing o
   - **(d)** `T-105` `makeThumbnails` accepts an optional `intervalSec` parameter (default `10`).
   - **(e)** `T-106a` `packages/asr` implements its own minimal process/`killTree` helper rather than importing from `packages/media` (preserving `ADR-0002` `asr-schema-only`).
   - **(f)** `T-106b` `OpenAiCompatibleTranscriber` uses Node 24 built-in `fetch`/`FormData`/`Blob` with zero new HTTP dependencies.
+
+## 2026-12-14 T-103 — Proxy, tree-kill, and atomic-write decisions
+
+- **Context:** `PLAYBOOK.md` `T-103` fixes the Appendix B.4 proxy command but leaves eight implementation details open: temp naming, odd source heights, the `makeProxy` signature, extra error codes, output-directory handling, overwrite semantics, rotation metadata after autorotate, and kill-plan testability on both CI operating systems.
+- **Question:** Which behaviours are authoritative for `T-103a`–`T-103c`?
+- **Options:** Follow the Appendix B.4 text literally and refuse edge inputs; or add minimal, documented deviations with tests.
+- **Status:** Resolved — Approved by human (T-103 plan review), with the three-commit split `T-103a` (binary resolver + process runner), `T-103b` (`buildProxyArgs` + `makeProxy`), `T-103c` (live fixture tests, same PR as `T-103b`). Locked decisions:
+  1. The temp output is `<outPath>.tmp` with an explicit `-f mp4`, renamed atomically on success and deleted on error or cancellation.
+  2. Odd source heights use `min(720,ih-1)`; even heights keep the literal B.4 expression `min(720,ih)`, so all existing media is unchanged.
+  3. `makeProxy(sourcePath, outPath, { probe?, signal?, onProgress?, ffmpegPath?, onSpawn? })` returns the validated proxy `ProbeResult`; the source is probed unless `probe` is supplied; audio-only sources throw `E_MEDIA_UNSUPPORTED`.
+  4. Additional mappings are allowed: decode damage `E_MEDIA_CORRUPT`, `ENOSPC` `E_DISK_SPACE`, and missing `libx264` `E_BINARY_MISSING`.
+  5. The output parent directory must already exist; no implicit directory creation.
+  6. An existing proxy is replaced by the atomic rename (derived artifact, idempotent regeneration); user exports keep PRD §10.3 confirmation rules.
+  7. If the live test shows FFmpeg 9.1 keeps the display matrix after autorotate, `-display_rotation:v:0 0` may be added.
+  8. `killTree(pid, { platform?, taskkillPath? })` builds the Windows `taskkill.exe` path with `path.win32.join` (identical on Ubuntu CI), signals the POSIX process group with a single-pid fallback on `ESRCH`/`EPERM`, and never rejects.
