@@ -52,3 +52,5 @@ export {
   serializeWaveform,
 } from './audio-analysis.js';
 export type { AudioAnalysisOptions, EnergyMap, Waveform, WaveformLevel } from './audio-analysis.js';
+export { buildAsrAudioArgs, extractAsrAudio } from './audio.js';
+export type { ExtractAsrAudioOptions } from './audio.js';
