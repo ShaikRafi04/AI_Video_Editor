@@ -45,5 +45,10 @@ export type {
   ThumbnailPaths,
   ThumbnailPlan,
 } from './thumbnails.js';
-export { buildWaveformArgs, makeWaveform, serializeWaveform } from './audio-analysis.js';
-export type { AudioAnalysisOptions, Waveform, WaveformLevel } from './audio-analysis.js';
+export {
+  buildWaveformArgs,
+  computeEnergyMap,
+  makeWaveform,
+  serializeWaveform,
+} from './audio-analysis.js';
+export type { AudioAnalysisOptions, EnergyMap, Waveform, WaveformLevel } from './audio-analysis.js';

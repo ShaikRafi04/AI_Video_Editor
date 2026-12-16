@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AveError } from '@ave/schema';
 import { resolveFfmpegPath } from './binaries.js';
 import { mapFfmpegFailure } from './ffmpeg-failure.js';
-import { PcmAnalyzer, type PcmWindowStats } from './pcm.js';
+import { PcmAnalyzer, energyValue, type PcmWindowStats } from './pcm.js';
 import { probe, type ProbeResult } from './probe.js';
 import { runBinaryStream } from './process.js';
 
@@ -48,6 +48,14 @@ export interface Waveform {
   sampleRate: 8000;
   /** `[10 ms, 100 ms]` levels, each with `ceil(durationUs / windowUs)` windows. */
   levels: [WaveformLevel, WaveformLevel];
+}
+
+/** 10 ms RMS energy map with integer tenths of a dBFS from -1200 to 0. */
+export interface EnergyMap {
+  sampleRate: 8000;
+  windowMs: 10;
+  /** Integer `dB * 10` per 10 ms window, clamped to -1200..0 with no `-0`. */
+  values: number[];
 }
 
 /** Streaming window statistics returned by {@link decodeAudioWindows}. */
@@ -108,6 +116,23 @@ export async function decodeAudioWindows(
 ): Promise<DecodedAudioWindows> {
   const prepared = await prepareAudioSource(sourcePath, options);
   return decodePreparedAudio(sourcePath, prepared, options);
+}
+
+/**
+ * Compute the 10 ms RMS energy map from the same 8 kHz mono s16le stream as
+ * waveforms. Reuses {@link decodeAudioWindows} and maps each 10 ms window
+ * through {@link energyValue}: integer `dB * 10` clamped to -1200..0 with no `-0`.
+ */
+export async function computeEnergyMap(
+  sourcePath: string,
+  options: AudioAnalysisOptions = {},
+): Promise<EnergyMap> {
+  const decoded = await decodeAudioWindows(sourcePath, options);
+  return {
+    sampleRate: SAMPLE_RATE,
+    windowMs: FINE_WINDOW_MS,
+    values: decoded.windows10Ms.map(energyValue),
+  };
 }
 
 /** Decode peaks in memory and return the two-level waveform. */
