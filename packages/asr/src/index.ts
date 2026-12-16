@@ -17,3 +17,10 @@ export {
   type TranscribeOptions,
   type Transcriber,
 } from './transcriber.js';
+export {
+  WhisperCppTranscriber,
+  buildWhisperArgs,
+  parseWhisperProgressLine,
+  type WhisperCppTranscriberOptions,
+} from './whisper-cpp.js';
+export { parseWhisperJson, type ParseWhisperJsonOptions } from './whisper-json.js';
