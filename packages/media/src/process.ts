@@ -76,8 +76,40 @@ export interface ProcessOptions {
 export interface ProcessResult {
   exitCode: number | null;
   signal: NodeJS.Signals | null;
-  /** Last 16 KiB of stderr, decoded as UTF-8. */
+  /** Last stderr bytes retained (16 KiB by default), decoded as UTF-8. */
   stderrTail: string;
+}
+
+/** Options for {@link runBinaryStream}. */
+export interface BinaryStreamOptions {
+  signal?: AbortSignal;
+  cwd?: string;
+  /** Receives every stdout chunk as raw bytes; no UTF-8 decoding or line splitting. */
+  onStdoutChunk: (chunk: Buffer) => void;
+  /** Receives the spawned pid; useful for cancellation registries and tests. */
+  onSpawn?: (pid: number) => void;
+  /** Maximum stderr bytes retained (the last N); defaults to 16 KiB. */
+  stderrCapBytes?: number;
+}
+
+/**
+ * Run a child process with an argument array (`shell: false`) and stream its raw
+ * stdout bytes. Abort, stderr capping and exit handling are identical to
+ * {@link runProcess}; non-zero exits resolve so callers can map codes.
+ */
+export function runBinaryStream(
+  command: string,
+  args: readonly string[],
+  options: BinaryStreamOptions,
+): Promise<ProcessResult> {
+  return runChild(command, args, {
+    signal: options.signal,
+    cwd: options.cwd,
+    onSpawn: options.onSpawn,
+    stderrCapBytes: options.stderrCapBytes,
+    onStdoutChunk: options.onStdoutChunk,
+    onStdoutEnd: undefined,
+  });
 }
 
 /**
@@ -90,14 +122,58 @@ export function runProcess(
   args: readonly string[],
   options: ProcessOptions = {},
 ): Promise<ProcessResult> {
-  const { signal, cwd, onStdoutLine, onSpawn } = options;
-  if (signal?.aborted === true) return Promise.reject(cancelled());
+  const decoder = new StringDecoder('utf8');
+  let stdoutBuffer = '';
+  const onStdoutChunk = (chunk: Buffer): void => {
+    stdoutBuffer += decoder.write(chunk);
+    let newline = stdoutBuffer.indexOf('\n');
+    while (newline !== -1) {
+      options.onStdoutLine?.(stdoutBuffer.slice(0, newline).replace(/\r$/, ''));
+      stdoutBuffer = stdoutBuffer.slice(newline + 1);
+      newline = stdoutBuffer.indexOf('\n');
+    }
+  };
+  const flushStdout = (): void => {
+    stdoutBuffer += decoder.end();
+    if (stdoutBuffer !== '') options.onStdoutLine?.(stdoutBuffer.replace(/\r$/, ''));
+  };
+  return runChild(command, args, {
+    signal: options.signal,
+    cwd: options.cwd,
+    onSpawn: options.onSpawn,
+    stderrCapBytes: undefined,
+    onStdoutChunk,
+    onStdoutEnd: flushStdout,
+  });
+}
+
+interface ChildRunOptions {
+  signal: AbortSignal | undefined;
+  cwd: string | undefined;
+  onSpawn: ((pid: number) => void) | undefined;
+  stderrCapBytes: number | undefined;
+  onStdoutChunk: ((chunk: Buffer) => void) | undefined;
+  onStdoutEnd: (() => void) | undefined;
+}
+
+/**
+ * Shared child lifecycle for {@link runProcess} and {@link runBinaryStream}:
+ * safe spawn options, pre-abort rejection, tree kill with a fallback timer,
+ * incremental stderr capping and `'close'`-based settlement.
+ */
+async function runChild(
+  command: string,
+  args: readonly string[],
+  options: ChildRunOptions,
+): Promise<ProcessResult> {
+  if (options.signal?.aborted === true) throw cancelled();
+  const stderrCapBytes = resolveStderrCap(options.stderrCapBytes);
 
   return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
       child = spawn(command, [...args], {
-        ...(cwd === undefined ? {} : { cwd }),
+        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
         shell: false,
         windowsHide: true,
         detached: process.platform !== 'win32',
@@ -109,62 +185,82 @@ export function runProcess(
     }
 
     const pid = child.pid;
-    const decoder = new StringDecoder('utf8');
-    let stdoutBuffer = '';
-    let stderr = Buffer.alloc(0);
+    const signal = options.signal;
+    let stderr: Buffer = Buffer.alloc(0);
     let settled = false;
     let aborted = false;
-    let abortTimer: NodeJS.Timeout | undefined;
+    let hasCallbackError = false;
+    let callbackError: unknown;
+    let fallbackTimer: NodeJS.Timeout | undefined;
 
     const finish = (settle: () => void): void => {
       if (settled) return;
       settled = true;
-      if (abortTimer !== undefined) clearTimeout(abortTimer);
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
       signal?.removeEventListener('abort', onAbort);
       settle();
     };
 
-    const onAbort = (): void => {
-      aborted = true;
+    const terminate = (): void => {
       if (pid !== undefined) void killTree(pid);
-      abortTimer = setTimeout(() => {
+      if (fallbackTimer !== undefined) return;
+      fallbackTimer = setTimeout(() => {
         child.kill('SIGKILL');
-        finish(() => reject(cancelled()));
+        finish(() => reject(aborted ? cancelled() : callbackError));
       }, KILL_FALLBACK_MS);
     };
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdoutBuffer += decoder.write(chunk);
-      let newline = stdoutBuffer.indexOf('\n');
-      while (newline !== -1) {
-        onStdoutLine?.(stdoutBuffer.slice(0, newline).replace(/\r$/, ''));
-        stdoutBuffer = stdoutBuffer.slice(newline + 1);
-        newline = stdoutBuffer.indexOf('\n');
-      }
-    });
+    const onAbort = (): void => {
+      aborted = true;
+      terminate();
+    };
+
+    if (options.onStdoutChunk !== undefined) {
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (aborted || hasCallbackError) return;
+        try {
+          options.onStdoutChunk?.(chunk);
+        } catch (error) {
+          hasCallbackError = true;
+          callbackError = error;
+          child.stdout?.destroy();
+          terminate();
+        }
+      });
+    }
 
     child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = Buffer.concat([stderr, chunk]);
-      if (stderr.length > DEFAULT_STDERR_CAP_BYTES) {
-        stderr = stderr.subarray(stderr.length - DEFAULT_STDERR_CAP_BYTES);
-      }
+      stderr = appendStderr(stderr, chunk, stderrCapBytes);
     });
 
     child.on('error', (error: Error) => {
-      finish(() => reject(aborted ? cancelled() : mapSpawnError(error)));
-    });
-
-    child.on('close', (exitCode: number | null, exitSignal: NodeJS.Signals | null) => {
-      stdoutBuffer += decoder.end();
-      if (stdoutBuffer !== '') onStdoutLine?.(stdoutBuffer.replace(/\r$/, ''));
-      const stderrTail = stderr.toString('utf8');
       finish(() =>
-        aborted ? reject(cancelled()) : resolve({ exitCode, signal: exitSignal, stderrTail }),
+        reject(aborted ? cancelled() : hasCallbackError ? callbackError : mapSpawnError(error)),
       );
     });
 
+    child.on('close', (exitCode: number | null, exitSignal: NodeJS.Signals | null) => {
+      const stderrTail = stderr.toString('utf8');
+      finish(() => {
+        if (aborted) {
+          reject(cancelled());
+          return;
+        }
+        if (hasCallbackError) {
+          reject(callbackError);
+          return;
+        }
+        try {
+          options.onStdoutEnd?.();
+          resolve({ exitCode, signal: exitSignal, stderrTail });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+
     if (pid !== undefined) {
-      onSpawn?.(pid);
+      options.onSpawn?.(pid);
       if (signal?.aborted === true) onAbort();
       else signal?.addEventListener('abort', onAbort, { once: true });
     }
@@ -194,6 +290,24 @@ export function createProgressParser(
     last = progress;
     emit(progress);
   };
+}
+
+function resolveStderrCap(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_STDERR_CAP_BYTES;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new AveError('E_INTERNAL', 'The stderr limit is invalid.', {
+      reason: 'invalid stderr cap',
+    });
+  }
+  return value;
+}
+
+/** Keep only the newest `cap` stderr bytes without growing past `cap` per chunk. */
+function appendStderr(current: Buffer, chunk: Buffer, cap: number): Buffer {
+  if (chunk.length >= cap) return Buffer.from(chunk.subarray(chunk.length - cap));
+  if (current.length + chunk.length <= cap) return Buffer.concat([current, chunk]);
+  const combined = Buffer.concat([current, chunk]);
+  return Buffer.from(combined.subarray(combined.length - cap));
 }
 
 function cancelled(): AveError {

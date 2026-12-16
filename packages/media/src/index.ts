@@ -12,8 +12,22 @@ export type {
   ProbeVideoStream,
   RotationDeg,
 } from './probe.js';
-export { buildKillCommand, createProgressParser, killTree, runProcess } from './process.js';
-export type { KillCommand, KillTreeOptions, ProcessOptions, ProcessResult } from './process.js';
+export {
+  buildKillCommand,
+  createProgressParser,
+  killTree,
+  runBinaryStream,
+  runProcess,
+} from './process.js';
+export type {
+  BinaryStreamOptions,
+  KillCommand,
+  KillTreeOptions,
+  ProcessOptions,
+  ProcessResult,
+} from './process.js';
+export { PcmAnalyzer, energyValue, normalizeSample } from './pcm.js';
+export type { PcmWindowStats } from './pcm.js';
 export { assertProxyMatches, buildProxyArgs, makeProxy } from './proxy.js';
 export type { MakeProxyOptions, ProxyPaths } from './proxy.js';
 export {

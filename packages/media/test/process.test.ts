@@ -3,7 +3,13 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildKillCommand, createProgressParser, killTree, runProcess } from '../src/process';
+import {
+  buildKillCommand,
+  createProgressParser,
+  killTree,
+  runBinaryStream,
+  runProcess,
+} from '../src/process';
 
 const NODE = process.execPath;
 const LOOP = 'setInterval(() => {}, 1000)';
@@ -117,6 +123,94 @@ describe('runProcess', () => {
     await expect(running).rejects.toMatchObject({ code: 'E_CANCELLED' });
     expect(pid).toBeTypeOf('number');
     expect(isAlive(pid ?? 0)).toBe(false);
+  }, 20_000);
+});
+
+describe('runBinaryStream', () => {
+  it('passes raw stdout bytes through without decoding or line splitting', async () => {
+    const payload = Buffer.concat([
+      Buffer.from([0x00, 0x0a, 0x0d, 0xc3, 0x28]),
+      Buffer.from(Array.from({ length: 256 }, (_, value) => value)),
+    ]);
+    const script = `require('node:fs').writeSync(1, Buffer.from('${payload.toString('base64')}','base64'));`;
+    const chunks: Buffer[] = [];
+    const result = await runBinaryStream(NODE, ['-e', script], {
+      onStdoutChunk: (chunk) => {
+        expect(Buffer.isBuffer(chunk)).toBe(true);
+        chunks.push(chunk);
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect([...Buffer.concat(chunks)]).toEqual([...payload]);
+  });
+
+  it('caps stderr and resolves non-zero exits', async () => {
+    const script =
+      "process.stderr.write('x'.repeat(50000));process.stderr.write('TAIL');process.exit(4);";
+    const result = await runBinaryStream(NODE, ['-e', script], {
+      stderrCapBytes: 2_048,
+      onStdoutChunk: () => {},
+    });
+    expect(result.exitCode).toBe(4);
+    expect(result.stderrTail.length).toBeLessThanOrEqual(2_048);
+    expect(result.stderrTail.endsWith('TAIL')).toBe(true);
+  });
+
+  it('maps a missing binary to E_BINARY_MISSING', async () => {
+    const missing = path.join(tmpdir(), 'ave-missing-stream-binary-目录.exe');
+    await expect(runBinaryStream(missing, [], { onStdoutChunk: () => {} })).rejects.toMatchObject({
+      code: 'E_BINARY_MISSING',
+    });
+  });
+
+  it('rejects a pre-aborted signal without spawning', async () => {
+    const missing = path.join(tmpdir(), 'ave-never-spawned-binary.exe');
+    let spawned = false;
+    await expect(
+      runBinaryStream(missing, [], {
+        signal: AbortSignal.abort(),
+        onStdoutChunk: () => {},
+        onSpawn: () => (spawned = true),
+      }),
+    ).rejects.toMatchObject({ code: 'E_CANCELLED' });
+    expect(spawned).toBe(false);
+  });
+
+  it('kills the tree on mid-run abort and waits for the child to exit', async () => {
+    const controller = new AbortController();
+    let pid: number | undefined;
+    const script = `process.stdout.write(Buffer.from([0,255,128]));process.on('SIGTERM',()=>{});${LOOP};`;
+    try {
+      const running = runBinaryStream(NODE, ['-e', script], {
+        signal: controller.signal,
+        onSpawn: (spawned) => (pid = spawned),
+        onStdoutChunk: () => controller.abort(),
+      });
+      await expect(running).rejects.toMatchObject({ code: 'E_CANCELLED' });
+      expect(pid).toBeTypeOf('number');
+      expect(isAlive(pid ?? 0)).toBe(false);
+    } finally {
+      if (pid !== undefined) await killTree(pid);
+    }
+  }, 20_000);
+
+  it('rejects a throwing stdout callback and kills the child', async () => {
+    let pid: number | undefined;
+    const failure = new Error('stdout callback failed');
+    const script = `process.stdout.write(Buffer.from([1]));process.on('SIGTERM',()=>{});${LOOP};`;
+    try {
+      const running = runBinaryStream(NODE, ['-e', script], {
+        onSpawn: (spawned) => (pid = spawned),
+        onStdoutChunk: () => {
+          throw failure;
+        },
+      });
+      await expect(running).rejects.toBe(failure);
+      expect(pid).toBeTypeOf('number');
+      expect(isAlive(pid ?? 0)).toBe(false);
+    } finally {
+      if (pid !== undefined) await killTree(pid);
+    }
   }, 20_000);
 });
 
