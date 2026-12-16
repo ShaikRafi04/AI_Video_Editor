@@ -54,3 +54,5 @@ export {
 export type { AudioAnalysisOptions, EnergyMap, Waveform, WaveformLevel } from './audio-analysis.js';
 export { buildAsrAudioArgs, extractAsrAudio } from './audio.js';
 export type { ExtractAsrAudioOptions } from './audio.js';
+export { planAudioChunks, splitAudio } from './split-audio.js';
+export type { AudioChunkPlan, SplitAudioChunk, SplitAudioOptions } from './split-audio.js';
