@@ -33,6 +33,13 @@ export {
   type ParseOpenAiJsonOptions,
 } from './openai-json.js';
 export {
+  OpenAiCompatibleTranscriber,
+  computeRetryDelayMs,
+  mimeFromExt,
+  parseRetryAfterMs,
+  type OpenAiCompatibleTranscriberOptions,
+} from './openai.js';
+export {
   WhisperCppTranscriber,
   buildWhisperArgs,
   parseWhisperProgressLine,
