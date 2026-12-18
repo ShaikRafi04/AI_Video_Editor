@@ -258,7 +258,11 @@ importers:
         specifier: 8.4.2
         version: 8.4.2(@types/node@24.19.5)(jiti@2.7.0)
 
-  packages/ai: {}
+  packages/ai:
+    dependencies:
+      '@ave/schema':
+        specifier: workspace:*
+        version: link:../schema
 
   packages/asr:
     dependencies:
