@@ -56,3 +56,5 @@ export { buildAsrAudioArgs, extractAsrAudio } from './audio.js';
 export type { ExtractAsrAudioOptions } from './audio.js';
 export { planAudioChunks, splitAudio } from './split-audio.js';
 export type { AudioChunkPlan, SplitAudioChunk, SplitAudioOptions } from './split-audio.js';
+export { silenceRanges } from './analysis/index.js';
+export type { SilenceRange, SilenceRangeOptions } from './analysis/index.js';
