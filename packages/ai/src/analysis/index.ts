@@ -1,3 +1,5 @@
+export { detectFillers } from './fillers.js';
+export type { FillerLanguage, FillerLevel, FillerLexicon, FillerMatch } from './fillers.js';
 export { segmentSentences } from './segment-sentences.js';
 export type { SegmentSentencesOptions, SentenceSpan } from './segment-sentences.js';
 export { hasSentenceTerminalPunctuation, normalizeToken } from './text.js';

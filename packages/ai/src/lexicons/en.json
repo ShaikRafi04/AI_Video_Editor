@@ -1,0 +1,7 @@
+{
+  "language": "en",
+  "standard": ["um", "uh", "uhm", "erm", "er", "ah", "hmm", "mm"],
+  "aggressive": ["you know", "I mean", "basically", "literally", "sort of", "kind of"],
+  "pauseOnly": [],
+  "stutterProtect": ["very", "really", "no", "yes", "bye", "ha", "had", "that"]
+}

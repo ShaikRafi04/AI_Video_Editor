@@ -1,0 +1,23 @@
+{
+  "language": "hi",
+  "standard": ["अं", "उम्म", "हम्म", "आह"],
+  "aggressive": ["मतलब"],
+  "pauseOnly": ["मतलब"],
+  "stutterProtect": [
+    "धीरे",
+    "dheere",
+    "जल्दी",
+    "jaldi",
+    "हौले",
+    "haule",
+    "अलग",
+    "alag",
+    "कभी",
+    "kabhi",
+    "बार",
+    "baar",
+    "रोज़",
+    "रोज",
+    "roz"
+  ]
+}
