@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AveError } from '@ave/schema';
@@ -43,6 +43,21 @@ export interface PublishArtifactRequest {
   onStage?: (stage: ArtifactPublishStage) => void;
 }
 
+/** Writes final payload files into a private staging directory and returns their names. */
+export type ArtifactFileWriter = (stagingDir: string) => Promise<readonly string[]>;
+
+/** Request accepted by {@link ArtifactStore.publishWithWriter} for large media payloads. */
+export interface PublishWithWriterRequest {
+  assetFingerprint: string;
+  kind: ArtifactKind;
+  paramsHash: string;
+  dependencies?: readonly string[];
+  signal?: AbortSignal;
+  onStage?: (stage: ArtifactPublishStage) => void;
+  /** Must write only the returned regular payload files directly into `stagingDir`. */
+  writeFiles: ArtifactFileWriter;
+}
+
 /** Request accepted by {@link ArtifactStore.lookup}. */
 export interface LookupArtifactRequest {
   assetFingerprint: string;
@@ -73,6 +88,16 @@ interface ValidatedFile {
   name: string;
   data: Buffer;
   bytes: number;
+}
+
+interface ValidatedWriterRequest {
+  assetFingerprint: string;
+  kind: ArtifactKind;
+  paramsHash: string;
+  dependencies: string[];
+  signal: AbortSignal | undefined;
+  onStage: ((stage: ArtifactPublishStage) => void) | undefined;
+  writeFiles: ArtifactFileWriter;
 }
 
 interface ValidatedPublishRequest {
@@ -191,6 +216,34 @@ function validatePublishRequest(request: unknown): ValidatedPublishRequest {
       files: validatedFiles,
       signal,
       onStage: onStage as ((stage: ArtifactPublishStage) => void) | undefined,
+    };
+  } catch (error) {
+    if (error instanceof AveError) throw error;
+    throw invalidArtifactRequest();
+  }
+}
+
+function validateWriterRequest(request: unknown): ValidatedWriterRequest {
+  try {
+    if (!isPlainRecord(request)) throw invalidArtifactRequest();
+    const { assetFingerprint, kind, paramsHash, dependencies, signal, onStage, writeFiles } =
+      request;
+    if (!isHash(assetFingerprint) || !isArtifactKind(kind) || !isHash(paramsHash)) {
+      throw invalidArtifactRequest();
+    }
+    const sortedDependencies = normalizeHashes(dependencies, true);
+    if (sortedDependencies === null) throw invalidArtifactRequest();
+    if (signal !== undefined && !isAbortSignal(signal)) throw invalidArtifactRequest();
+    if (onStage !== undefined && typeof onStage !== 'function') throw invalidArtifactRequest();
+    if (typeof writeFiles !== 'function') throw invalidArtifactRequest();
+    return {
+      assetFingerprint,
+      kind,
+      paramsHash,
+      dependencies: sortedDependencies,
+      signal,
+      onStage: onStage as ((stage: ArtifactPublishStage) => void) | undefined,
+      writeFiles: writeFiles as ArtifactFileWriter,
     };
   } catch (error) {
     if (error instanceof AveError) throw error;
@@ -377,6 +430,84 @@ export class ArtifactStore {
   }
 
   /**
+   * Atomically publish a large artifact whose payload files are written
+   * directly into the private `.tmp-<kind>-<token>` staging directory by
+   * `writeFiles`, avoiding buffering media bytes in memory. The returned
+   * payload names must match the regular files created in staging exactly;
+   * the manifest is validated and written last, and staging is always removed
+   * on failure or cancellation.
+   */
+  async publishWithWriter(request: PublishWithWriterRequest): Promise<ArtifactManifest> {
+    const validated = validateWriterRequest(request);
+    let stagingDir: string | undefined;
+    try {
+      throwIfPipelineAborted(validated.signal);
+      await mkdir(this.outDir, { recursive: true });
+      stagingDir = await mkdtemp(path.join(this.outDir, `.tmp-${validated.kind}-`));
+      throwIfPipelineAborted(validated.signal);
+
+      const rawNames = await validated.writeFiles(stagingDir);
+      throwIfPipelineAborted(validated.signal);
+      if (!Array.isArray(rawNames) || rawNames.length === 0) throw invalidArtifactRequest();
+      const names: string[] = [];
+      const seenNames = new Set<string>();
+      for (let index = 0; index < rawNames.length; index += 1) {
+        if (!(index in rawNames)) throw invalidArtifactRequest();
+        const name: unknown = rawNames[index];
+        if (!isSafePayloadName(name)) throw invalidArtifactRequest();
+        const folded = name.toLowerCase();
+        if (seenNames.has(folded)) throw invalidArtifactRequest();
+        seenNames.add(folded);
+        names.push(name);
+      }
+      names.sort();
+      const entries = await readdir(stagingDir);
+      entries.sort();
+      if (!arraysEqual(entries, names)) throw invalidArtifactRequest();
+      const validatedFiles: ArtifactManifestFile[] = [];
+      for (const name of names) {
+        const info = await lstat(path.join(stagingDir, name));
+        if (!info.isFile()) throw invalidArtifactRequest();
+        validatedFiles.push({ bytes: info.size, name });
+      }
+      throwIfPipelineAborted(validated.signal);
+      validated.onStage?.('files-written');
+      throwIfPipelineAborted(validated.signal);
+
+      const manifest: ArtifactManifest = {
+        assetFingerprint: validated.assetFingerprint,
+        dependencies: [...validated.dependencies],
+        files: validatedFiles,
+        formatVersion: ARTIFACT_FORMAT_VERSION,
+        kind: validated.kind,
+        paramsHash: validated.paramsHash,
+      };
+      await writeFile(path.join(stagingDir, MANIFEST_FILE), canonicalJson(manifest), 'utf8');
+      throwIfPipelineAborted(validated.signal);
+      validated.onStage?.('manifest-written');
+      throwIfPipelineAborted(validated.signal);
+
+      const targetDir = artifactDir(
+        this.outDir,
+        validated.assetFingerprint,
+        validated.kind,
+        validated.paramsHash,
+      );
+      await replaceDirectory(stagingDir, targetDir, validated.signal);
+      stagingDir = undefined;
+      return manifest;
+    } catch (error) {
+      throw mapPipelineError(error, {
+        ...(validated.signal === undefined ? {} : { signal: validated.signal }),
+        fallbackMessage: 'The artifact could not be stored.',
+        fallbackReason: 'artifact publish failed',
+      });
+    } finally {
+      if (stagingDir !== undefined) await cleanupStaging(stagingDir);
+    }
+  }
+
+  /**
    * Atomically publish one artifact. Existing target directories are removed
    * before the final rename so replacement also works on Windows NTFS. The
    * staging directory is always cleaned on failure or cancellation.
@@ -501,4 +632,12 @@ export async function publishArtifact(
   request: PublishArtifactRequest,
 ): Promise<ArtifactManifest> {
   return new ArtifactStore(outDir).publish(request);
+}
+
+/** Standalone convenience wrapper around {@link ArtifactStore.publishWithWriter}. */
+export async function publishArtifactWithWriter(
+  outDir: string,
+  request: PublishWithWriterRequest,
+): Promise<ArtifactManifest> {
+  return new ArtifactStore(outDir).publishWithWriter(request);
 }
