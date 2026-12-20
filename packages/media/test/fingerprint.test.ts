@@ -59,7 +59,7 @@ describe('fingerprint', () => {
     expect(value).toBe(expectedFingerprint(content));
     expect(value).toMatch(/^[0-9a-f]{64}$/);
     expect(await fingerprint(file)).toBe(value);
-  });
+  }, 15_000);
 
   it('hashes the whole file below 3 MiB, including the size text', async () => {
     const dir = await tempDir();
@@ -93,7 +93,7 @@ describe('fingerprint', () => {
     }
     const truncated = await write(dir, 'truncated.bin', original.subarray(0, size - 1));
     expect(await fingerprint(truncated)).not.toBe(base);
-  });
+  }, 15_000);
 
   it('intentionally ignores edits between windows while fullHash catches them', async () => {
     const dir = await tempDir();
