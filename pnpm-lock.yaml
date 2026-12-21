@@ -207,7 +207,14 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0))
 
-  apps/cli: {}
+  apps/cli:
+    dependencies:
+      '@ave/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ave/schema':
+        specifier: workspace:*
+        version: link:../../packages/schema
 
   apps/desktop:
     dependencies:

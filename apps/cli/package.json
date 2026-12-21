@@ -8,6 +8,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "start": "node src/main.ts"
+    "start": "node --import ./src/loader.mjs src/main.ts"
+  },
+  "dependencies": {
+    "@ave/core": "workspace:*",
+    "@ave/schema": "workspace:*"
   }
 }
