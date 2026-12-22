@@ -5,11 +5,13 @@ import {
   newId,
   snapUs,
   sourceOutUs,
+  type AddAssetOp,
   type DeleteClipsOp,
   type IdPrefix,
   type InsertClipPairOp,
   type MoveClipOp,
   type Project,
+  type RemoveAssetOp,
   type ReplaceCaptionsOp,
   type SetCaptionTextOp,
   type SetCaptionTimingOp,
@@ -19,6 +21,7 @@ import {
   type SplitClipOp,
   type TimelineOpInput,
   type TrimClipOp,
+  type UpdateAssetOp,
 } from '@ave/schema';
 import { current, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
 import { validateProject, type ValidationViolation } from '../validate/index.js';
@@ -942,6 +945,53 @@ function setTranscriptOverride(draft: ProjectDraft, args: SetTranscriptOverrideO
   draft.transcriptOverrides = { ...draft.transcriptOverrides, [args.wordId]: args.text };
 }
 
+function addAsset(draft: ProjectDraft, args: AddAssetOp): void {
+  if (findAsset(draft, args.asset.id) !== undefined) {
+    throw commandInvariant(
+      'I-01 duplicate asset id',
+      'An asset with this id already exists in the project.',
+    );
+  }
+  if (draft.assets.some((asset) => asset.fingerprint === args.asset.fingerprint)) {
+    throw commandInvariant(
+      'duplicate asset fingerprint',
+      'An asset with the same fingerprint already exists in the project.',
+    );
+  }
+  draft.assets.push(args.asset);
+}
+
+function updateAsset(draft: ProjectDraft, args: UpdateAssetOp): void {
+  const asset = findAsset(draft, args.assetId);
+  if (asset === undefined) {
+    throw commandInternal('The target asset does not exist.', 'target asset not found');
+  }
+  if (args.status !== undefined) asset.status = args.status;
+  if (args.proxyUri !== undefined) asset.proxyUri = args.proxyUri;
+  if (args.warnings !== undefined) asset.warnings = [...args.warnings];
+  if (args.sha256 !== undefined) asset.sha256 = args.sha256;
+  if (args.uri !== undefined) asset.uri = args.uri;
+}
+
+function removeAsset(draft: ProjectDraft, args: RemoveAssetOp): void {
+  const assetIndex = draft.assets.findIndex((asset) => asset.id === args.assetId);
+  if (assetIndex < 0) {
+    throw commandInternal('The target asset does not exist.', 'target asset not found');
+  }
+  for (const sequence of draft.sequences) {
+    for (const track of sequence.tracks) {
+      for (const clip of track.clips) {
+        if (clip.assetId !== args.assetId) continue;
+        throw commandInvariant(
+          'I-12 asset referenced by clips',
+          'The asset is referenced by one or more clips and cannot be removed.',
+        );
+      }
+    }
+  }
+  draft.assets.splice(assetIndex, 1);
+}
+
 /**
  * Validate `op` with `@ave/schema` (`TimelineOp`), apply it to `doc` via
  * `immer` `produceWithPatches`, and validate the resulting document with
@@ -982,8 +1032,10 @@ export function applyCommand(doc: Project, op: TimelineOpInput): CommandResult {
     case 'set_transcript_override':
       return runCommand(doc, (draft) => setTranscriptOverride(draft, command));
     case 'add_asset':
+      return runCommand(doc, (draft) => addAsset(draft, command));
     case 'update_asset':
+      return runCommand(doc, (draft) => updateAsset(draft, command));
     case 'remove_asset':
-      throw new Error('Not implemented: T-202e');
+      return runCommand(doc, (draft) => removeAsset(draft, command));
   }
 }

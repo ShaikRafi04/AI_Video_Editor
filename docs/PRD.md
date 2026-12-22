@@ -650,6 +650,9 @@ Every change, whether from the user, the AI or the transcript editor, is a **com
 | `set_caption_text` / `set_caption_timing` | captionId, text or frames | Sets `userEdited`. |
 | `set_sequence_format` | width, height, fps | Re-validates all clips; warns when rescaling. |
 | `set_transcript_override` | wordId, text\|null | Rebuilds affected captions. |
+| `add_asset` | asset (`MediaAsset`) | Rejects duplicate `id` (`I-01`) or duplicate `fingerprint`. |
+| `update_asset` | assetId, partial `{status, proxyUri, warnings, sha256, uri}` | Updates supplied fields without overwriting omitted ones. |
+| `remove_asset` | assetId | Allowed only when no clip references the asset (`I-12`). |
 
 ## 8.8 Project folder layout
 
