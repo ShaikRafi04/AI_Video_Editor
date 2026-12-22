@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { CaptionSegment, Id, Rational, Transform } from './schema.js';
+import { CaptionSegment, Id, MediaAsset, Rational, Transform } from './schema.js';
+
+const AssetStatus = z.enum(['importing', 'ready', 'ready_with_warnings', 'missing', 'error']);
 
 const NonNegInt = z.number().int().nonnegative();
 const PosInt = z.number().int().positive();
@@ -196,7 +198,71 @@ export const SetTranscriptOverrideOp = SetTranscriptOverrideArgs.extend({
 });
 export type SetTranscriptOverrideOp = z.infer<typeof SetTranscriptOverrideOp>;
 
-/** Every timeline command in PRD 8.7. */
+/** Add a newly imported MediaAsset to the project. */
+export const AddAssetArgs = z.object({
+  asset: MediaAsset,
+});
+export type AddAssetArgs = z.infer<typeof AddAssetArgs>;
+
+export const AddAssetOp = AddAssetArgs.extend({
+  op: z.literal('add_asset'),
+});
+export type AddAssetOp = z.infer<typeof AddAssetOp>;
+
+/** Partially update mutable fields of an existing MediaAsset. */
+export const UpdateAssetArgs = z
+  .object({
+    assetId: Id,
+    status: AssetStatus.optional(),
+    proxyUri: z.string().nullable().optional(),
+    warnings: z.array(z.string()).optional(),
+    sha256: z.string().nullable().optional(),
+    uri: z.string().min(1).optional(),
+  })
+  .refine(
+    (value) =>
+      value.status !== undefined ||
+      value.proxyUri !== undefined ||
+      value.warnings !== undefined ||
+      value.sha256 !== undefined ||
+      value.uri !== undefined,
+    { message: 'At least one asset property update is required' },
+  );
+export type UpdateAssetArgs = z.infer<typeof UpdateAssetArgs>;
+
+export const UpdateAssetOp = z
+  .object({
+    op: z.literal('update_asset'),
+    assetId: Id,
+    status: AssetStatus.optional(),
+    proxyUri: z.string().nullable().optional(),
+    warnings: z.array(z.string()).optional(),
+    sha256: z.string().nullable().optional(),
+    uri: z.string().min(1).optional(),
+  })
+  .refine(
+    (value) =>
+      value.status !== undefined ||
+      value.proxyUri !== undefined ||
+      value.warnings !== undefined ||
+      value.sha256 !== undefined ||
+      value.uri !== undefined,
+    { message: 'At least one asset property update is required' },
+  );
+export type UpdateAssetOp = z.infer<typeof UpdateAssetOp>;
+
+/** Remove an unreferenced MediaAsset from the project. */
+export const RemoveAssetArgs = z.object({
+  assetId: Id,
+});
+export type RemoveAssetArgs = z.infer<typeof RemoveAssetArgs>;
+
+export const RemoveAssetOp = RemoveAssetArgs.extend({
+  op: z.literal('remove_asset'),
+});
+export type RemoveAssetOp = z.infer<typeof RemoveAssetOp>;
+
+/** Every timeline command in PRD 8.7 plus T-202e asset commands. */
 export const TimelineOp = z.discriminatedUnion('op', [
   InsertClipPairOp,
   DeleteClipsOp,
@@ -209,6 +275,9 @@ export const TimelineOp = z.discriminatedUnion('op', [
   SetCaptionTimingOp,
   SetSequenceFormatOp,
   SetTranscriptOverrideOp,
+  AddAssetOp,
+  UpdateAssetOp,
+  RemoveAssetOp,
 ]);
 export type TimelineOp = z.infer<typeof TimelineOp>;
 export type TimelineOpInput = z.input<typeof TimelineOp>;

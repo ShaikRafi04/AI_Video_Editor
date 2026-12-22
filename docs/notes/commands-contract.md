@@ -192,3 +192,52 @@ Authoritative specification for `validateProject` (`T-202a`) and pure timeline c
   1. Setting an override adds/updates only the named `wordId` without affecting other keys.
   2. Setting `text: null` removes the override cleanly without error if absent.
   3. Blank `wordId` fails schema validation.
+
+---
+
+## Asset Commands (`T-202e`)
+
+> **Schema note (`MediaAsset.workingUri`):** `PLAYBOOK.md` (`T-202e`) mentions `workingUri` in `update_asset`, whereas `MediaAsset` in `packages/schema/src/schema.ts` (PRD §8.3 / Appendix A) has `uri`, `proxyUri`, `sha256`, `status`, and `warnings` (no `workingUri` field; VFR CFR normalization updates `uri`, and cache paths live in pipeline artifacts). Accordingly, `update_asset` restricts partial updates to existing `MediaAsset` fields (`status`, `proxyUri`, `warnings`, `sha256`, `uri`).
+
+### 12. `add_asset`
+
+- **Args:** `{ asset }` (`MediaAsset`)
+- **Preconditions:**
+  - `asset` validates against `MediaAsset` schema.
+  - No existing asset in `doc.assets` has the same `asset.id` (`I-01`).
+  - No existing asset in `doc.assets` has the same `asset.fingerprint` (reject with `AveError('E_INVARIANT', ..., { reason: 'duplicate asset fingerprint' })` and a clear message naming the duplicate fingerprint conflict).
+- **Effect:** Appends `asset` to `doc.assets`. Existing sequences, tracks, clips, and captions are untouched.
+- **Ripple behavior:** None.
+- **Invariants at risk:** `I-01` (duplicate or malformed `ast_` ID), duplicate source fingerprint import.
+- **Edge cases:**
+  1. Adding a valid asset appends it to `doc.assets` without modifying existing tracks or clips, and reverses cleanly via `inversePatches`.
+  2. Adding an asset whose `fingerprint` already exists in `doc.assets` rejects with `E_INVARIANT` and a clear duplicate-fingerprint message.
+  3. Adding an asset whose `id` already exists in `doc.assets` rejects with `E_INVARIANT` (`I-01`).
+
+### 13. `update_asset`
+
+- **Args:** `{ assetId, status?, proxyUri?, warnings?, sha256?, uri? }` (at least one optional field defined)
+- **Preconditions:**
+  - `assetId` exists in `doc.assets` (missing target throws `AveError('E_INTERNAL', ..., { reason: 'target asset not found' })`).
+  - Empty partial updates (no mutable fields defined) fail `TimelineOp` schema validation (`E_INTERNAL`, `'invalid command arguments'`).
+- **Effect:** Updates only caller-supplied fields on the matched `MediaAsset` in `doc.assets`, preserving all omitted fields (e.g., updating `proxyUri` preserves `status`, `warnings`, `sha256`, `uri`). Supports status transitions across `'importing' | 'ready' | 'ready_with_warnings' | 'missing' | 'error'`. Sequences, tracks, clips, and captions are untouched.
+- **Ripple behavior:** None.
+- **Invariants at risk:** `I-01`–`I-12` (note `I-12` permits `status: 'missing'` when referenced by clips).
+- **Edge cases:**
+  1. Status transitions (`importing` -> `ready_with_warnings` -> `missing` -> `ready`) plus incremental `proxyUri`, `sha256`, `warnings`, and VFR-normalized `uri` updates preserve untouched fields and reverse cleanly via `inversePatches`.
+  2. Updating a non-existent `assetId` throws `E_INTERNAL` (`target asset not found`).
+  3. Providing no update fields rejects at schema validation (`E_INTERNAL`, `invalid command arguments`).
+
+### 14. `remove_asset`
+
+- **Args:** `{ assetId }`
+- **Preconditions:**
+  - `assetId` exists in `doc.assets` (missing target throws `AveError('E_INTERNAL', ..., { reason: 'target asset not found' })`).
+  - Zero clips across all sequences and tracks in `doc.sequences` reference `assetId` (regardless of `clip.enabled`; otherwise throws `AveError('E_INVARIANT', ..., { reason: 'I-12 asset referenced by clips' })`).
+- **Effect:** Removes the matching `MediaAsset` from `doc.assets`. External pipeline/SQLite artifacts or `proxyUri` metadata tied to that asset do not block removing the unreferenced project asset entry. Sequences, tracks, clips, and captions are untouched.
+- **Ripple behavior:** None.
+- **Invariants at risk:** `I-12` (dangling clip `assetId` reference).
+- **Edge cases:**
+  1. Removing an unreferenced asset that carries populated artifact metadata (`proxyUri`, `sha256`) succeeds without affecting remaining assets or clips, and restores cleanly via `inversePatches`.
+  2. Removing an asset still referenced by a clip (including disabled clips or linked `V1`+`A1` pairs) rejects with `E_INVARIANT` (`I-12`).
+  3. Removing a non-existent `assetId` throws `E_INTERNAL` (`target asset not found`).

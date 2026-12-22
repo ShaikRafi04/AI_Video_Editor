@@ -1,4 +1,4 @@
-import { type Project, type TimelineOp } from '@ave/schema';
+import { newId, type Project, type TimelineOp } from '@ave/schema';
 import * as fc from 'fast-check';
 import { type Patch, applyPatches, enablePatches } from 'immer';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +6,7 @@ import { applyCommand, validateProject } from '../src/index';
 import {
   TEST_ASSET_ID,
   TEST_V1_ID,
+  createTestAsset,
   createTestDoc,
   makeCaption,
   makeLinkedPair,
@@ -23,7 +24,10 @@ type StepChoice =
   | { readonly kind: 'set_captions' }
   | { readonly kind: 'edit_first_caption'; readonly text: string }
   | { readonly kind: 'set_override'; readonly wordId: string; readonly text: string | null }
-  | { readonly kind: 'set_dims'; readonly width: number; readonly height: number };
+  | { readonly kind: 'set_dims'; readonly width: number; readonly height: number }
+  | { readonly kind: 'add_asset'; readonly seed: number }
+  | { readonly kind: 'update_asset'; readonly status: 'ready' | 'ready_with_warnings' | 'missing' }
+  | { readonly kind: 'remove_unused_asset' };
 
 const stepArb: fc.Arbitrary<StepChoice> = fc.oneof(
   fc.record({
@@ -67,6 +71,17 @@ const stepArb: fc.Arbitrary<StepChoice> = fc.oneof(
     kind: fc.constant('set_dims' as const),
     width: fc.constantFrom(1080, 1920),
     height: fc.constantFrom(1920, 1080),
+  }),
+  fc.record({
+    kind: fc.constant('add_asset' as const),
+    seed: fc.integer({ min: 1, max: 100_000 }),
+  }),
+  fc.record({
+    kind: fc.constant('update_asset' as const),
+    status: fc.constantFrom('ready', 'ready_with_warnings', 'missing'),
+  }),
+  fc.record({
+    kind: fc.constant('remove_unused_asset' as const),
   }),
 );
 
@@ -219,6 +234,58 @@ function chooseValidOp(doc: Project, step: StepChoice): TimelineOp {
         height: step.height,
         fps: seq.fps,
       };
+    case 'add_asset': {
+      let suffix = step.seed;
+      let fingerprint = `fp_prop_${suffix}`;
+      while (doc.assets.some((asset) => asset.fingerprint === fingerprint)) {
+        suffix += 1;
+        fingerprint = `fp_prop_${suffix}`;
+      }
+      return {
+        op: 'add_asset',
+        asset: createTestAsset({
+          id: newId('ast'),
+          fingerprint,
+        }),
+      };
+    }
+    case 'update_asset': {
+      const target = doc.assets[0];
+      if (target !== undefined) {
+        return {
+          op: 'update_asset',
+          assetId: target.id,
+          status: step.status,
+          warnings: step.status === 'ready_with_warnings' ? ['vfr warning'] : [],
+        };
+      }
+      return {
+        op: 'set_transcript_override',
+        wordId: 'w000001',
+        text: null,
+      };
+    }
+    case 'remove_unused_asset': {
+      const referencedIds = new Set(
+        doc.sequences.flatMap((sequence) =>
+          sequence.tracks.flatMap((track) => track.clips.map((clip) => clip.assetId)),
+        ),
+      );
+      const unreferenced = doc.assets.find((asset) => !referencedIds.has(asset.id));
+      if (unreferenced !== undefined) {
+        return {
+          op: 'remove_asset',
+          assetId: unreferenced.id,
+        };
+      }
+      return {
+        op: 'add_asset',
+        asset: createTestAsset({
+          id: newId('ast'),
+          fingerprint: `fp_prop_extra_${doc.assets.length}_${newId('ast')}`,
+        }),
+      };
+    }
   }
 }
 

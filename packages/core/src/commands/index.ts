@@ -981,5 +981,9 @@ export function applyCommand(doc: Project, op: TimelineOpInput): CommandResult {
       return runCommand(doc, (draft) => setSequenceFormat(draft, command));
     case 'set_transcript_override':
       return runCommand(doc, (draft) => setTranscriptOverride(draft, command));
+    case 'add_asset':
+    case 'update_asset':
+    case 'remove_asset':
+      throw new Error('Not implemented: T-202e');
   }
 }
