@@ -13,6 +13,10 @@
     "@ave/schema": "workspace:*",
     "@ave/media": "workspace:*",
     "@ave/asr": "workspace:*",
-    "@ave/ai": "workspace:*"
+    "@ave/ai": "workspace:*",
+    "better-sqlite3": "13.2.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0"
   }
 }

@@ -294,6 +294,13 @@ importers:
       '@ave/schema':
         specifier: workspace:*
         version: link:../schema
+      better-sqlite3:
+        specifier: 13.2.0
+        version: 13.2.0
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: 9.6.0
+        version: 9.6.0
 
   packages/interchange: {}
 

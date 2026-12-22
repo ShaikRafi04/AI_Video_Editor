@@ -10,3 +10,4 @@ export * from './pipeline/prepare-asset.js';
 export * from './pipeline/progress.js';
 export * from './pipeline/transcribe-asset.js';
 export * from './pipeline/types.js';
+export * from './store/index.js';
