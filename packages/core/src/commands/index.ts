@@ -10,7 +10,12 @@ import {
   type InsertClipPairOp,
   type MoveClipOp,
   type Project,
+  type ReplaceCaptionsOp,
+  type SetCaptionTextOp,
+  type SetCaptionTimingOp,
   type SetClipPropsOp,
+  type SetSequenceFormatOp,
+  type SetTranscriptOverrideOp,
   type SplitClipOp,
   type TimelineOpInput,
   type TrimClipOp,
@@ -886,6 +891,57 @@ function setClipProps(draft: ProjectDraft, args: SetClipPropsOp, presence: ClipP
   if (args.enabled !== undefined) clip.enabled = args.enabled;
 }
 
+function requireSequence(draft: ProjectDraft, sequenceId?: string): SequenceDraft {
+  const targetSequenceId = sequenceId ?? draft.activeSequenceId;
+  const sequence = draft.sequences.find((item) => item.id === targetSequenceId);
+  if (sequence === undefined) {
+    throw commandInternal('The target sequence does not exist.', 'target sequence not found');
+  }
+  return sequence;
+}
+
+function requireCaption(draft: ProjectDraft, captionId: string): CaptionDraft {
+  for (const sequence of draft.sequences) {
+    for (const caption of sequence.captions) {
+      if (caption.id === captionId) return caption;
+    }
+  }
+  throw commandInternal('The target caption does not exist.', 'target caption not found');
+}
+
+function replaceCaptions(draft: ProjectDraft, args: ReplaceCaptionsOp): void {
+  const sequence = requireSequence(draft, args.sequenceId);
+  sequence.captions = args.captions;
+}
+
+function setCaptionText(draft: ProjectDraft, args: SetCaptionTextOp): void {
+  const caption = requireCaption(draft, args.captionId);
+  caption.text = args.text;
+  caption.userEdited = true;
+}
+
+function setCaptionTiming(draft: ProjectDraft, args: SetCaptionTimingOp): void {
+  const caption = requireCaption(draft, args.captionId);
+  caption.startFrame = args.startFrame;
+  caption.endFrame = args.endFrame;
+  caption.userEdited = true;
+}
+
+function setSequenceFormat(draft: ProjectDraft, args: SetSequenceFormatOp): void {
+  const sequence = requireSequence(draft, args.sequenceId);
+  sequence.width = args.width;
+  sequence.height = args.height;
+  sequence.fps = { num: args.fps.num, den: args.fps.den };
+}
+
+function setTranscriptOverride(draft: ProjectDraft, args: SetTranscriptOverrideOp): void {
+  if (args.text === null) {
+    delete draft.transcriptOverrides[args.wordId];
+    return;
+  }
+  draft.transcriptOverrides = { ...draft.transcriptOverrides, [args.wordId]: args.text };
+}
+
 /**
  * Validate `op` with `@ave/schema` (`TimelineOp`), apply it to `doc` via
  * `immer` `produceWithPatches`, and validate the resulting document with
@@ -916,10 +972,14 @@ export function applyCommand(doc: Project, op: TimelineOpInput): CommandResult {
       return runCommand(doc, (draft) => setClipProps(draft, command, presence));
     }
     case 'replace_captions':
+      return runCommand(doc, (draft) => replaceCaptions(draft, command));
     case 'set_caption_text':
+      return runCommand(doc, (draft) => setCaptionText(draft, command));
     case 'set_caption_timing':
+      return runCommand(doc, (draft) => setCaptionTiming(draft, command));
     case 'set_sequence_format':
+      return runCommand(doc, (draft) => setSequenceFormat(draft, command));
     case 'set_transcript_override':
-      throw new Error('Not implemented: T-202d');
+      return runCommand(doc, (draft) => setTranscriptOverride(draft, command));
   }
 }
