@@ -37,6 +37,31 @@ export interface HistoryEntry {
   readonly inversePatches: readonly unknown[];
 }
 
+/** A persisted history row with its sequence number, undo flag and timestamp. */
+export interface StoredHistoryRow {
+  readonly seq: number;
+  readonly revisionBefore: number;
+  readonly revisionAfter: number;
+  readonly label: string;
+  readonly source: HistorySource;
+  readonly patches: readonly unknown[];
+  readonly inversePatches: readonly unknown[];
+  readonly undone: boolean;
+  readonly createdAt: string;
+}
+
+interface HistoryDbRow {
+  readonly seq: number;
+  readonly revision_before: number;
+  readonly revision_after: number;
+  readonly label: string;
+  readonly source: string;
+  readonly patches: string;
+  readonly inverse_patches: string;
+  readonly undone: number;
+  readonly created_at: string;
+}
+
 /** Result of `PRAGMA integrity_check`. */
 export interface IntegrityCheckResult {
   readonly ok: boolean;
@@ -49,6 +74,27 @@ export interface ProjectStore {
   readonly databasePath: string;
   readDoc(): { doc: Project; revision: number };
   commitDoc(newDoc: Project, historyEntry: HistoryEntry): { revision: number };
+  /** Read every persisted history row ordered by sequence ascending. */
+  readHistory(): StoredHistoryRow[];
+  /**
+   * Atomically update `project_doc`, clear undone history rows for a new
+   * command, and insert its history row.
+   */
+  commitCommand(
+    newDoc: Project,
+    historyEntry: HistoryEntry,
+    updatedAt: string,
+  ): { revision: number; seq: number };
+  /**
+   * Atomically update `project_doc` and flip one history row's `undone` flag
+   * for undo or redo.
+   */
+  commitHistoryFlag(
+    newDoc: Project,
+    seq: number,
+    undone: boolean,
+    updatedAt: string,
+  ): { revision: number };
   integrityCheck(): IntegrityCheckResult;
   backupNow(): Promise<BackupInfo>;
   listBackups(): BackupInfo[];
@@ -64,7 +110,7 @@ export interface OpenProjectResult {
   readonly backups: BackupInfo[];
 }
 
-const HISTORY_SOURCES = new Set<HistorySource>(['user', 'ai', 'system']);
+const HISTORY_SOURCES = new Set<string>(['user', 'ai', 'system']);
 
 function storeError(message: string, reason: string): AveError {
   return new AveError('E_INTERNAL', message, { reason });
@@ -111,6 +157,25 @@ function revisionMismatch(): AveError {
   });
 }
 
+function validateTimestamp(updatedAt: string): void {
+  if (typeof updatedAt !== 'string' || updatedAt.trim() === '') {
+    throw storeError('The history timestamp is invalid.', 'invalid history timestamp');
+  }
+}
+
+function parseHistoryPatches(raw: string): unknown[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw storeError('A history entry is invalid.', 'invalid history patches');
+  }
+  if (!Array.isArray(value)) {
+    throw storeError('A history entry is invalid.', 'invalid history patches');
+  }
+  return value;
+}
+
 function openDatabase(databasePath: string, fileMustExist: boolean): Database.Database {
   const db = new Database(databasePath, { fileMustExist });
   try {
@@ -135,6 +200,9 @@ class SqliteProjectStore implements ProjectStore {
   private readonly insertHistory: Database.Statement<
     [number, number, string, string, string, string, string]
   >;
+  private readonly selectHistory: Database.Statement<[], HistoryDbRow>;
+  private readonly deleteUndoneHistory: Database.Statement<[], unknown>;
+  private readonly updateHistoryUndone: Database.Statement<[number, number, number], unknown>;
   private closed = false;
 
   constructor(folder: string, db: Database.Database) {
@@ -157,6 +225,14 @@ class SqliteProjectStore implements ProjectStore {
     this.insertHistory = db.prepare<[number, number, string, string, string, string, string]>(
       `INSERT INTO history(revision_before, revision_after, label, source, patches,
         inverse_patches, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    this.selectHistory = db.prepare<[], HistoryDbRow>(
+      `SELECT seq, revision_before, revision_after, label, source, patches,
+        inverse_patches, undone, created_at FROM history ORDER BY seq ASC`,
+    );
+    this.deleteUndoneHistory = db.prepare<[], unknown>('DELETE FROM history WHERE undone = 1');
+    this.updateHistoryUndone = db.prepare<[number, number, number], unknown>(
+      'UPDATE history SET undone = ? WHERE seq = ? AND undone = ?',
     );
   }
 
@@ -215,6 +291,128 @@ class SqliteProjectStore implements ProjectStore {
         JSON.stringify(historyEntry.inversePatches),
         now,
       );
+    });
+    commit.immediate();
+
+    return { revision: doc.revision };
+  }
+
+  readHistory(): StoredHistoryRow[] {
+    this.assertOpen();
+    return this.selectHistory.all().map((row) => {
+      if ((row.undone !== 0 && row.undone !== 1) || !HISTORY_SOURCES.has(row.source)) {
+        throw storeError('A history entry is invalid.', 'invalid history entry');
+      }
+      return {
+        seq: row.seq,
+        revisionBefore: row.revision_before,
+        revisionAfter: row.revision_after,
+        label: row.label,
+        source: row.source as HistorySource,
+        patches: parseHistoryPatches(row.patches),
+        inversePatches: parseHistoryPatches(row.inverse_patches),
+        undone: row.undone === 1,
+        createdAt: row.created_at,
+      };
+    });
+  }
+
+  commitCommand(
+    newDoc: Project,
+    historyEntry: HistoryEntry,
+    updatedAt: string,
+  ): { revision: number; seq: number } {
+    this.assertOpen();
+    const doc = parseProject(newDoc);
+    validateHistoryEntry(historyEntry);
+    validateTimestamp(updatedAt);
+
+    const docJson = JSON.stringify(doc);
+    let seq = 0;
+    const commit = this.db.transaction(() => {
+      const row = this.selectDoc.get();
+      if (row === undefined) {
+        throw storeError('The project document is missing.', 'project document missing');
+      }
+
+      const current = row.revision;
+      if (
+        doc.revision !== current + 1 ||
+        historyEntry.revisionBefore !== current ||
+        historyEntry.revisionAfter !== current + 1
+      ) {
+        throw revisionMismatch();
+      }
+
+      const update = this.updateDoc.run(doc.revision, docJson, updatedAt, current);
+      if (update.changes !== 1) {
+        throw revisionMismatch();
+      }
+      this.deleteUndoneHistory.run();
+      const inserted = this.insertHistory.run(
+        historyEntry.revisionBefore,
+        historyEntry.revisionAfter,
+        historyEntry.label,
+        historyEntry.source,
+        JSON.stringify(historyEntry.patches),
+        JSON.stringify(historyEntry.inversePatches),
+        updatedAt,
+      );
+      const rawSeq =
+        typeof inserted.lastInsertRowid === 'bigint'
+          ? Number(inserted.lastInsertRowid)
+          : inserted.lastInsertRowid;
+      if (!Number.isSafeInteger(rawSeq) || rawSeq <= 0) {
+        throw storeError('The history entry could not be recorded.', 'invalid history sequence');
+      }
+      seq = rawSeq;
+    });
+    commit.immediate();
+
+    return { revision: doc.revision, seq };
+  }
+
+  commitHistoryFlag(
+    newDoc: Project,
+    seq: number,
+    undone: boolean,
+    updatedAt: string,
+  ): { revision: number } {
+    this.assertOpen();
+    const doc = parseProject(newDoc);
+    if (!Number.isSafeInteger(seq) || seq <= 0) {
+      throw storeError('The history entry is invalid.', 'invalid history entry');
+    }
+    if (typeof undone !== 'boolean') {
+      throw storeError('The history entry is invalid.', 'invalid history entry');
+    }
+    validateTimestamp(updatedAt);
+
+    const docJson = JSON.stringify(doc);
+    const expectedUndone = undone ? 0 : 1;
+    const commit = this.db.transaction(() => {
+      const row = this.selectDoc.get();
+      if (row === undefined) {
+        throw storeError('The project document is missing.', 'project document missing');
+      }
+
+      const current = row.revision;
+      if (doc.revision !== current + 1) {
+        throw revisionMismatch();
+      }
+
+      const update = this.updateDoc.run(doc.revision, docJson, updatedAt, current);
+      if (update.changes !== 1) {
+        throw revisionMismatch();
+      }
+      const flag = this.updateHistoryUndone.run(undone ? 1 : 0, seq, expectedUndone);
+      if (flag.changes !== 1) {
+        throw new AveError(
+          'E_INVARIANT',
+          'The history entry state does not match the undo or redo operation.',
+          { reason: 'history state mismatch' },
+        );
+      }
     });
     commit.immediate();
 
