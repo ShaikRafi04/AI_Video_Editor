@@ -8,9 +8,12 @@ import {
   type DeleteClipsOp,
   type IdPrefix,
   type InsertClipPairOp,
+  type MoveClipOp,
   type Project,
+  type SetClipPropsOp,
   type SplitClipOp,
   type TimelineOpInput,
+  type TrimClipOp,
 } from '@ave/schema';
 import { current, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
 import { validateProject, type ValidationViolation } from '../validate/index.js';
@@ -562,6 +565,327 @@ function splitClip(draft: ProjectDraft, args: SplitClipOp): void {
   }
 }
 
+function requireLocatedClip(draft: ProjectDraft, clipId: string): LocatedClip {
+  const located = locateClip(draft, clipId);
+  if (located === undefined) {
+    throw commandInternal('The target clip does not exist.', 'target clip not found');
+  }
+  return located;
+}
+
+function linkedMembers(
+  sequence: SequenceDraft,
+  track: TrackDraft,
+  clip: ClipDraft,
+): LinkedMember[] {
+  const members: LinkedMember[] = [{ track, clip }];
+  const groupId = clip.linkGroupId;
+  if (groupId === null) return members;
+
+  const group: LinkedMember[] = [];
+  for (const sequenceTrack of sequence.tracks) {
+    for (const sequenceClip of sequenceTrack.clips) {
+      if (sequenceClip.linkGroupId === groupId) {
+        group.push({ track: sequenceTrack, clip: sequenceClip });
+      }
+    }
+  }
+  if (group.length !== 2) {
+    throw commandInvariant(
+      'I-06 linked pair malformed',
+      'A linked clip must have exactly one linked partner.',
+    );
+  }
+  const partner = group.find((member) => member.clip.id !== clip.id);
+  if (partner === undefined || partner.track.kind === track.kind) {
+    throw commandInvariant(
+      'I-06 linked pair malformed',
+      'A linked clip must pair one video clip and one audio clip.',
+    );
+  }
+  if (
+    partner.clip.assetId !== clip.assetId ||
+    partner.clip.timelineStartFrame !== clip.timelineStartFrame ||
+    partner.clip.durationFrames !== clip.durationFrames ||
+    partner.clip.sourceInUs !== clip.sourceInUs
+  ) {
+    throw commandInvariant(
+      'I-06 linked pair out of sync',
+      'Linked clips must have matching timing, source, and asset.',
+    );
+  }
+  members.push(partner);
+  return members;
+}
+
+function sortTrackClips(track: TrackDraft): void {
+  track.clips.sort((left, right) => left.timelineStartFrame - right.timelineStartFrame);
+}
+
+function clipOverlapsRange(
+  clips: readonly ClipDraft[],
+  rangeStart: number,
+  rangeEnd: number,
+  ignoredIds: ReadonlySet<string>,
+): boolean {
+  return clips.some((other) => {
+    if (ignoredIds.has(other.id)) return false;
+    const otherEnd = other.timelineStartFrame + other.durationFrames;
+    return rangeStart < otherEnd && other.timelineStartFrame < rangeEnd;
+  });
+}
+
+function trimClip(draft: ProjectDraft, args: TrimClipOp): void {
+  const located = requireLocatedClip(draft, args.clipId);
+  if (args.deltaFrames === 0) return;
+
+  const { sequence, track, clip } = located;
+  const members = linkedMembers(sequence, track, clip);
+  const asset = findAsset(draft, clip.assetId);
+  if (asset === undefined) {
+    throw commandInvariant('I-12 asset not found', 'The referenced asset does not exist.');
+  }
+
+  const assetFps = asset.video?.fps ?? sequence.fps;
+  const toleranceUs = framesToUs(1, assetFps);
+  let nextStart = clip.timelineStartFrame;
+  let nextDuration = clip.durationFrames;
+  let nextSourceIn = clip.sourceInUs;
+
+  if (args.edge === 'start') {
+    nextStart = clip.timelineStartFrame + args.deltaFrames;
+    nextDuration = clip.durationFrames - args.deltaFrames;
+    if (nextStart < 0 || nextDuration < 1) {
+      throw commandInvariant(
+        'I-03 invalid clip timing',
+        'The trimmed clip must start at a non-negative frame and keep at least one frame.',
+      );
+    }
+    const rawSourceIn = clip.sourceInUs + framesToUs(args.deltaFrames, sequence.fps);
+    nextSourceIn = snapUs(rawSourceIn, assetFps);
+    if (rawSourceIn < 0 || nextSourceIn < 0) {
+      throw commandInvariant(
+        'I-04 clip source out of bounds',
+        'The trimmed clip source must stay within the asset bounds.',
+      );
+    }
+    if (sourceOutUs(nextSourceIn, nextDuration, sequence.fps) > asset.durationUs + toleranceUs) {
+      throw commandInvariant(
+        'I-04 clip source exceeds asset bounds',
+        'The trimmed clip source range must stay within the asset duration.',
+      );
+    }
+  } else {
+    nextDuration = clip.durationFrames + args.deltaFrames;
+    if (nextDuration < 1) {
+      throw commandInvariant(
+        'I-03 invalid clip timing',
+        'The trimmed clip must keep at least one frame of duration.',
+      );
+    }
+    if (sourceOutUs(clip.sourceInUs, nextDuration, sequence.fps) > asset.durationUs + toleranceUs) {
+      throw commandInvariant(
+        'I-04 clip source exceeds asset bounds',
+        'The trimmed clip source range must stay within the asset duration.',
+      );
+    }
+  }
+
+  const memberIds = new Set(members.map((member) => member.clip.id));
+  const nextEnd = nextStart + nextDuration;
+  for (const member of members) {
+    if (clipOverlapsRange(member.track.clips, nextStart, nextEnd, memberIds)) {
+      throw commandInvariant(
+        'I-02 clip overlap',
+        'The trimmed clip would overlap an adjacent clip.',
+      );
+    }
+  }
+
+  for (const member of members) {
+    member.clip.timelineStartFrame = nextStart;
+    member.clip.durationFrames = nextDuration;
+    if (args.edge === 'start') member.clip.sourceInUs = nextSourceIn;
+  }
+  for (const member of members) sortTrackClips(member.track);
+}
+
+function moveClip(draft: ProjectDraft, args: MoveClipOp): void {
+  const located = requireLocatedClip(draft, args.clipId);
+  const { sequence, track, clip } = located;
+  if (args.toFrame < 0) {
+    throw commandInvariant('I-03 invalid clip timing', 'Clip timing must not be negative.');
+  }
+
+  const linked = clip.linkGroupId !== null;
+  const members = linkedMembers(sequence, track, clip);
+
+  if (linked && args.toTrackId !== undefined) {
+    const requestedTrack = sequence.tracks.find((item) => item.id === args.toTrackId);
+    if (requestedTrack === undefined || requestedTrack.id !== track.id) {
+      throw commandInvariant(
+        'I-06 linked pair cannot change tracks',
+        'A linked clip can only stay on its own track.',
+      );
+    }
+  }
+
+  let destinationTrack = track;
+  if (!linked && args.toTrackId !== undefined) {
+    const requestedTrack = sequence.tracks.find((item) => item.id === args.toTrackId);
+    if (requestedTrack === undefined) {
+      throw commandInvariant(
+        'I-05 target track not found',
+        'The target track must exist in the same sequence.',
+      );
+    }
+    if (requestedTrack.kind !== track.kind) {
+      throw commandInvariant(
+        'I-05 track kind mismatch',
+        'A clip can only move to a track of the same kind.',
+      );
+    }
+    destinationTrack = requestedTrack;
+  }
+
+  const memberIds = new Set(members.map((member) => member.clip.id));
+  const moveEnd = args.toFrame + clip.durationFrames;
+  if (linked) {
+    for (const member of members) {
+      if (clipOverlapsRange(member.track.clips, args.toFrame, moveEnd, memberIds)) {
+        throw commandInvariant('I-02 clip overlap', 'The moved clip would overlap another clip.');
+      }
+    }
+  } else if (clipOverlapsRange(destinationTrack.clips, args.toFrame, moveEnd, memberIds)) {
+    throw commandInvariant('I-02 clip overlap', 'The moved clip would overlap another clip.');
+  }
+
+  if (linked) {
+    if (clip.timelineStartFrame === args.toFrame) return;
+    for (const member of members) member.clip.timelineStartFrame = args.toFrame;
+    for (const member of members) sortTrackClips(member.track);
+    return;
+  }
+
+  if (destinationTrack.id !== track.id) {
+    const clipIndex = track.clips.findIndex((item) => item.id === clip.id);
+    if (clipIndex >= 0) track.clips.splice(clipIndex, 1);
+    clip.trackId = destinationTrack.id;
+    clip.timelineStartFrame = args.toFrame;
+    destinationTrack.clips.push(clip);
+    sortTrackClips(track);
+    sortTrackClips(destinationTrack);
+    return;
+  }
+
+  if (clip.timelineStartFrame === args.toFrame) return;
+  clip.timelineStartFrame = args.toFrame;
+  sortTrackClips(track);
+}
+
+const TRANSFORM_PROP_KEYS = ['fit', 'scale', 'offsetX', 'offsetY'] as const;
+const AUDIO_PROP_KEYS = ['gainDb', 'fadeInMs', 'fadeOutMs', 'muted'] as const;
+
+interface ClipPropPresence {
+  readonly transform: ReadonlySet<string>;
+  readonly audio: ReadonlySet<string>;
+}
+
+function ownDefinedKeys(value: unknown, keys: readonly string[]): Set<string> {
+  const present = new Set<string>();
+  if (typeof value !== 'object' || value === null) return present;
+  const record = value as Record<string, unknown>;
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(record, key) && record[key] !== undefined) {
+      present.add(key);
+    }
+  }
+  return present;
+}
+
+/**
+ * Zod's `.partial()` over schemas with defaults materializes defaults for
+ * omitted keys. Track which keys the caller actually supplied so partial
+ * updates preserve untouched clip properties.
+ */
+function readClipPropPresence(op: TimelineOpInput): ClipPropPresence {
+  const raw =
+    typeof op === 'object' && op !== null ? (op as unknown as Record<string, unknown>) : {};
+  return {
+    transform: ownDefinedKeys(raw.transform, TRANSFORM_PROP_KEYS),
+    audio: ownDefinedKeys(raw.audio, AUDIO_PROP_KEYS),
+  };
+}
+
+function baseTransform(): {
+  fit: 'cover' | 'contain';
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+} {
+  return { fit: 'cover', scale: 1, offsetX: 0, offsetY: 0 };
+}
+
+function setClipProps(draft: ProjectDraft, args: SetClipPropsOp, presence: ClipPropPresence): void {
+  const { track, clip } = requireLocatedClip(draft, args.clipId);
+  if (args.transform !== undefined && track.kind !== 'video') {
+    throw commandInvariant(
+      'I-05 transform requires a video clip',
+      'Transform properties can only be set on video-track clips.',
+    );
+  }
+  if (args.audio !== undefined && track.kind !== 'audio') {
+    throw commandInvariant(
+      'I-05 audio requires an audio clip',
+      'Audio properties can only be set on audio-track clips.',
+    );
+  }
+
+  if (args.transform !== undefined) {
+    const current = clip.transform ?? baseTransform();
+    const nextTransform = {
+      fit: current.fit,
+      scale: current.scale,
+      offsetX: current.offsetX,
+      offsetY: current.offsetY,
+    };
+    const patch = args.transform;
+    if (presence.transform.has('fit') && patch.fit !== undefined) nextTransform.fit = patch.fit;
+    if (presence.transform.has('scale') && patch.scale !== undefined) {
+      nextTransform.scale = patch.scale;
+    }
+    if (presence.transform.has('offsetX') && patch.offsetX !== undefined) {
+      nextTransform.offsetX = patch.offsetX;
+    }
+    if (presence.transform.has('offsetY') && patch.offsetY !== undefined) {
+      nextTransform.offsetY = patch.offsetY;
+    }
+    clip.transform = nextTransform;
+  }
+
+  if (args.audio !== undefined) {
+    const current = clip.audio ?? defaultAudio();
+    const nextAudio = {
+      gainDb: current.gainDb,
+      fadeInMs: current.fadeInMs,
+      fadeOutMs: current.fadeOutMs,
+      muted: current.muted,
+    };
+    const patch = args.audio;
+    if (presence.audio.has('gainDb') && patch.gainDb !== undefined) nextAudio.gainDb = patch.gainDb;
+    if (presence.audio.has('fadeInMs') && patch.fadeInMs !== undefined) {
+      nextAudio.fadeInMs = patch.fadeInMs;
+    }
+    if (presence.audio.has('fadeOutMs') && patch.fadeOutMs !== undefined) {
+      nextAudio.fadeOutMs = patch.fadeOutMs;
+    }
+    if (presence.audio.has('muted') && patch.muted !== undefined) nextAudio.muted = patch.muted;
+    clip.audio = nextAudio;
+  }
+
+  if (args.enabled !== undefined) clip.enabled = args.enabled;
+}
+
 /**
  * Validate `op` with `@ave/schema` (`TimelineOp`), apply it to `doc` via
  * `immer` `produceWithPatches`, and validate the resulting document with
@@ -584,9 +908,13 @@ export function applyCommand(doc: Project, op: TimelineOpInput): CommandResult {
     case 'split_clip':
       return runCommand(doc, (draft) => splitClip(draft, command));
     case 'trim_clip':
+      return runCommand(doc, (draft) => trimClip(draft, command));
     case 'move_clip':
-    case 'set_clip_props':
-      throw new Error('Not implemented: T-202c');
+      return runCommand(doc, (draft) => moveClip(draft, command));
+    case 'set_clip_props': {
+      const presence = readClipPropPresence(op);
+      return runCommand(doc, (draft) => setClipProps(draft, command, presence));
+    }
     case 'replace_captions':
     case 'set_caption_text':
     case 'set_caption_timing':
