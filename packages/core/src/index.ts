@@ -1,5 +1,6 @@
 export const PACKAGE_NAME = '@ave/core';
 
+export * from './commands/index.js';
 export * from './pipeline/analyze-asset.js';
 export * from './pipeline/artifact-store.js';
 export * from './pipeline/cached-media.js';
@@ -11,3 +12,4 @@ export * from './pipeline/progress.js';
 export * from './pipeline/transcribe-asset.js';
 export * from './pipeline/types.js';
 export * from './store/index.js';
+export * from './validate/index.js';

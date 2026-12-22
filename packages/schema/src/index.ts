@@ -10,3 +10,4 @@ export { framesToUs, usToFrames, snapUs, framesToSamples, sourceOutUs } from './
 export * from './schema.js';
 export * from './ids.js';
 export * from './errors.js';
+export * from './timeline-ops.js';

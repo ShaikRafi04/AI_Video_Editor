@@ -5,3 +5,4 @@ allowBuilds:
   electron-winstaller: true
 minimumReleaseAgeExclude:
   - '@types/node@24.19.5'
+  - immer@11.2.16

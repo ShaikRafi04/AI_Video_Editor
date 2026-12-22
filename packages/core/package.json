@@ -10,13 +10,15 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ave/schema": "workspace:*",
-    "@ave/media": "workspace:*",
-    "@ave/asr": "workspace:*",
     "@ave/ai": "workspace:*",
-    "better-sqlite3": "13.2.0"
+    "@ave/asr": "workspace:*",
+    "@ave/media": "workspace:*",
+    "@ave/schema": "workspace:*",
+    "better-sqlite3": "13.2.0",
+    "immer": "11.2.16"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "9.6.0"
+    "@types/better-sqlite3": "9.6.0",
+    "fast-check": "5.0.1"
   }
 }
