@@ -19,3 +19,13 @@ export type {
   SentenceSpan,
   StutterMatch,
 } from './analysis/index.js';
+export { applyOverrides, buildSegmentTable, chunkTable, estimateTokens } from './context/index.js';
+export type {
+  ContextAnalysis,
+  ContextSilenceRange,
+  ContextTranscript,
+  ContextWord,
+  SegmentTable,
+  SegmentTableRow,
+  SegmentTableSource,
+} from './context/index.js';
