@@ -31,6 +31,8 @@ export interface CompileAnalysis {
 export interface CompileEditPlanInput {
   readonly intent: EditIntent;
   readonly project: Project;
+  /** Optional target sequence override; defaults to `project.activeSequenceId`. */
+  readonly sequenceId?: string;
   readonly context: {
     readonly assetId: string;
     readonly transcript: ContextTranscript;
