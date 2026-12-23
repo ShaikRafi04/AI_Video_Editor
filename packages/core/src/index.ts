@@ -1,5 +1,6 @@
 export const PACKAGE_NAME = '@ave/core';
 
+export * from './captions/index.js';
 export * from './commands/index.js';
 export * from './history/index.js';
 export * from './pipeline/analyze-asset.js';

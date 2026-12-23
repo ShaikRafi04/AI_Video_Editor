@@ -1,5 +1,6 @@
 export const PACKAGE_NAME = '@ave/media';
 
+export { generateAss, generateSrt } from './ass.js';
 export { resolveFfmpegPath, resolveFfprobePath } from './binaries.js';
 export type { BinaryPathOptions, FfmpegPathOptions, FfprobePathOptions } from './binaries.js';
 export { fingerprint, fullHash } from './fingerprint.js';
