@@ -29,3 +29,15 @@ export type {
   SegmentTableRow,
   SegmentTableSource,
 } from './context/index.js';
+export { compileEditPlan } from './compile/index.js';
+export type {
+  CompileAnalysis,
+  CompileEditPlanInput,
+  CompileEditPlanResult,
+  CompileEnergyMap,
+  CompileRenderOptions,
+  CompileSilenceRange,
+  CompileStats,
+  EditPlan,
+  PlannedClip,
+} from './compile/index.js';
